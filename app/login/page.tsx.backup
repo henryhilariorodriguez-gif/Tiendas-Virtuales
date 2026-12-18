@@ -1,0 +1,112 @@
+﻿"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
+
+export default function LoginPage() {
+  const router = useRouter();
+
+  const [correo, setCorreo] = useState("");
+  const [contrasena, setContrasena] = useState("");
+  const [error, setError] = useState("");
+  const [cargando, setCargando] = useState(false);
+
+  async function iniciarSesion(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    setError("");
+    setCargando(true);
+
+    const supabase = createClient();
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: correo,
+      password: contrasena,
+    });
+
+    if (error) {
+      setError("No se pudo iniciar sesión. Verifica tu correo y contraseña.");
+      setCargando(false);
+      return;
+    }
+
+    router.replace("/admin");
+    router.refresh();
+  }
+
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-[#F9F5EF] px-5">
+      <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-lg">
+        <div className="mb-8 text-center">
+          <p className="text-4xl">🌷</p>
+          <h1 className="mt-4 font-serif text-3xl font-bold text-[#405C46]">
+            Florería Ángela
+          </h1>
+          <p className="mt-2 text-sm text-gray-500">
+            Acceso administrativo
+          </p>
+        </div>
+
+        <form onSubmit={iniciarSesion} className="space-y-5">
+          <div>
+            <label className="mb-2 block text-sm font-medium text-gray-700">
+              Correo electrónico
+            </label>
+            <input
+              type="email"
+              required
+              value={correo}
+              onChange={(e) => setCorreo(e.target.value)}
+              className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-[#405C46]"
+              placeholder="correo@ejemplo.com"
+            />
+          </div>
+
+          <div>
+            <label className="mb-2 block text-sm font-medium text-gray-700">
+              Contraseña
+            </label>
+            <input
+              type="password"
+              required
+              value={contrasena}
+              onChange={(e) => setContrasena(e.target.value)}
+              className="w-full rounded-xl border border-gray-300 px-4 py-3 outline-none focus:border-[#405C46]"
+              placeholder="Tu contraseña"
+            />
+            <div className="mt-2 text-right">
+              <Link
+                href="/recuperar-contrasena"
+                className="text-sm font-medium text-[#405C46] hover:underline"
+              >
+                ¿Olvidaste tu contraseña?
+              </Link>
+            </div>
+          </div>
+
+          {error && (
+            <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={cargando}
+            className="w-full rounded-xl bg-[#405C46] px-5 py-3 font-semibold text-white transition hover:bg-[#314936] disabled:opacity-60"
+          >
+            {cargando ? "Ingresando..." : "Iniciar sesión"}
+          </button>
+        </form>
+
+        <div className="mt-6 text-center">
+          <Link href="/" className="text-sm text-[#405C46] hover:underline">
+            ← Volver a la tienda
+          </Link>
+        </div>
+      </div>
+    </main>
+  );
+}

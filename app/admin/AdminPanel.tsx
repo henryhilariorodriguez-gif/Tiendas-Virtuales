@@ -1,0 +1,1633 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import BotonCerrarSesion from "@/app/components/BotonCerrarSesion";
+import { createClient } from "@/lib/supabase/client";
+import EditorFotografias, { type ImagenPreparada } from "./EditorFotografias";
+
+type AdminPanelProps = {
+  tiendaId: string;
+};
+
+type Producto = {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  precio: number;
+  activo: boolean;
+  categoria_id: string;
+  orden: number;
+};
+
+type Categoria = {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  slug: string;
+  activo: boolean;
+  orden: number;
+};
+
+type ImagenProducto = {
+  id: string;
+  producto_id: string;
+  imagen_url: string;
+  imagen_original_url: string | null;
+  es_principal: boolean;
+  orden: number;
+};
+
+export default function AdminPanel({ tiendaId }: AdminPanelProps) {
+  const [seccion, setSeccion] = useState("Inicio");
+
+  const [productos, setProductos] = useState<Producto[]>([]);
+  const [categorias, setCategorias] = useState<Categoria[]>([]);
+  const [imagenes, setImagenes] = useState<ImagenProducto[]>([]);
+
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const registroProductoEnCurso = useRef(false);
+  const [subiendoImagen, setSubiendoImagen] = useState(false);
+  const [guardandoCategoria, setGuardandoCategoria] = useState(false);
+
+  const [error, setError] = useState("");
+  const [mensaje, setMensaje] = useState("");
+
+  // Formulario de productos
+  const [nombreNuevo, setNombreNuevo] = useState("");
+  const [descripcionNueva, setDescripcionNueva] = useState("");
+  const [precioNuevo, setPrecioNuevo] = useState("");
+  const [categoriaNueva, setCategoriaNueva] = useState("");
+
+  // Fotografías seleccionadas para el producto
+  const [fotografiasProducto, setFotografiasProducto] = useState<File[]>([]);
+  const vistasPreviasProducto = useMemo(
+    () => fotografiasProducto.map((archivo) => URL.createObjectURL(archivo)),
+    [fotografiasProducto],
+  );
+
+  // Generar y liberar las vistas previas de las fotografías
+  useEffect(() => {
+    return () => {
+      vistasPreviasProducto.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [vistasPreviasProducto]);
+
+  // Formulario de categorías
+  const [nombreCategoriaNueva, setNombreCategoriaNueva] = useState("");
+  const [descripcionCategoriaNueva, setDescripcionCategoriaNueva] =
+    useState("");
+  const [categoriaEditando, setCategoriaEditando] = useState<string | null>(
+    null,
+  );
+
+  // Formulario de fotografías
+  const [productoImagenId, setProductoImagenId] = useState("");
+  const [archivoImagen, setArchivoImagen] = useState<File | null>(null);
+  const [claveInputArchivo, setClaveInputArchivo] = useState(0);
+
+  const [supabase] = useState(() => createClient());
+
+  const [modoFotografias, setModoFotografias] = useState<"directa" | "editor">(
+    "directa",
+  );
+
+  const opciones = [
+    { nombre: "Inicio", icono: "🏠" },
+    { nombre: "Productos", icono: "💐" },
+    { nombre: "Categorías", icono: "🏷️" },
+    { nombre: "Fotografías", icono: "🖼️" },
+    { nombre: "Configuración", icono: "⚙️" },
+  ];
+
+  // Cargar productos, categorías y fotografías
+  useEffect(() => {
+    let cancelado = false;
+
+    async function cargarDatos() {
+      setCargando(true);
+      setError("");
+
+      const [respuestaProductos, respuestaCategorias, respuestaImagenes] =
+        await Promise.all([
+          supabase
+            .from("productos")
+            .select(
+              "id, nombre, descripcion, precio, activo, categoria_id, orden",
+            )
+            .eq("tienda_id", tiendaId)
+            .order("orden", { ascending: true }),
+
+          supabase
+            .from("categorias")
+            .select("id, nombre, descripcion, slug, activo, orden")
+            .eq("tienda_id", tiendaId)
+            .order("orden", { ascending: true }),
+
+          supabase
+            .from("producto_imagenes")
+            .select(
+              "id, producto_id, imagen_url, imagen_original_url, es_principal, orden",
+            )
+            .eq("tienda_id", tiendaId)
+            .order("orden", { ascending: true }),
+        ]);
+
+      if (cancelado) return;
+
+      if (
+        respuestaProductos.error ||
+        respuestaCategorias.error ||
+        respuestaImagenes.error
+      ) {
+        setError(
+          "No se pudieron cargar todos los datos de la tienda. " +
+            (respuestaProductos.error?.message ??
+              respuestaCategorias.error?.message ??
+              respuestaImagenes.error?.message ??
+              ""),
+        );
+      } else {
+        const productosCargados = (respuestaProductos.data ?? []) as Producto[];
+
+        const categoriasCargadas = (respuestaCategorias.data ??
+          []) as Categoria[];
+
+        setProductos(productosCargados);
+        setCategorias(categoriasCargadas);
+        setImagenes((respuestaImagenes.data ?? []) as ImagenProducto[]);
+
+        const primeraCategoriaActiva = categoriasCargadas.find(
+          (categoria) => categoria.activo,
+        );
+
+        if (primeraCategoriaActiva) {
+          setCategoriaNueva(primeraCategoriaActiva.id);
+        }
+
+        if (productosCargados.length > 0) {
+          setProductoImagenId(productosCargados[0].id);
+        }
+      }
+
+      setCargando(false);
+    }
+
+    cargarDatos();
+
+    return () => {
+      cancelado = true;
+    };
+  }, [supabase, tiendaId]);
+
+  // Seleccionar fotografías para un producto
+  function seleccionarFotografiasProducto(archivos: FileList | null) {
+    setError("");
+
+    if (!archivos || archivos.length === 0) {
+      setFotografiasProducto([]);
+      return;
+    }
+
+    const seleccion = Array.from(archivos);
+
+    const tiposPermitidos = ["image/jpeg", "image/png", "image/webp"];
+
+    const archivoInvalido = seleccion.find(
+      (archivo) => !tiposPermitidos.includes(archivo.type),
+    );
+
+    if (archivoInvalido) {
+      setFotografiasProducto([]);
+      setError("Solo se permiten fotografías JPG, PNG o WEBP.");
+      return;
+    }
+
+    const archivoGrande = seleccion.find(
+      (archivo) => archivo.size > 5 * 1024 * 1024,
+    );
+
+    if (archivoGrande) {
+      setFotografiasProducto([]);
+      setError("Cada fotografía debe pesar como máximo 5 MB.");
+      return;
+    }
+
+    setFotografiasProducto(seleccion);
+  }
+
+  // Registrar un producto y subir automáticamente sus fotografías
+  async function registrarProducto(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (registroProductoEnCurso.current) return;
+
+    setError("");
+    setMensaje("");
+
+    const nombre = nombreNuevo.trim();
+    const precio = Number(precioNuevo);
+
+    if (!nombre || !categoriaNueva || !precioNuevo.trim()) {
+      setError("Completa el nombre, el precio y la categoría.");
+      return;
+    }
+
+    if (!Number.isFinite(precio) || precio <= 0) {
+      setError("Ingresa un precio válido mayor que cero.");
+      return;
+    }
+
+    const categoriaValida = categorias.some(
+      (categoria) => categoria.id === categoriaNueva && categoria.activo,
+    );
+
+    if (!categoriaValida) {
+      setError("Selecciona una categoría activa.");
+      return;
+    }
+
+    registroProductoEnCurso.current = true;
+    setGuardando(true);
+
+    const slugBase = nombre
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+
+    try {
+      // 1. Registrar primero el producto
+      const { data, error: errorRegistro } = await supabase
+        .from("productos")
+        .insert({
+          tienda_id: tiendaId,
+          categoria_id: categoriaNueva,
+          nombre,
+          slug: `${slugBase}-${Date.now()}`,
+          descripcion: descripcionNueva.trim() || null,
+          precio,
+          activo: true,
+          orden: productos.length + 1,
+        })
+        .select("id, nombre, descripcion, precio, activo, categoria_id, orden")
+        .single();
+
+      if (errorRegistro) {
+        setError(`No se pudo registrar el producto: ${errorRegistro.message}`);
+        return;
+      }
+
+      if (!data) {
+        setError("Supabase no devolvió los datos del producto registrado.");
+        return;
+      }
+
+      const productoCreado = data as Producto;
+
+      setProductos((actuales) => [...actuales, productoCreado]);
+
+      // El producto recién creado queda seleccionado
+      setProductoImagenId(productoCreado.id);
+
+      // 2. Subir las fotografías seleccionadas
+      let fotografiasSubidas = 0;
+      const erroresFotografias: string[] = [];
+
+      for (let i = 0; i < fotografiasProducto.length; i++) {
+        const archivo = fotografiasProducto[i];
+
+        try {
+          const extension = archivo.name.split(".").pop()?.toLowerCase();
+
+          if (
+            !extension ||
+            !["jpg", "jpeg", "png", "webp"].includes(extension)
+          ) {
+            erroresFotografias.push(`${archivo.name}: formato no permitido.`);
+            continue;
+          }
+
+          if (archivo.size > 5 * 1024 * 1024) {
+            erroresFotografias.push(
+              `${archivo.name}: supera el límite de 5 MB.`,
+            );
+            continue;
+          }
+
+          // Ruta: tienda / producto / fotografía
+          const nombreArchivo = `${crypto.randomUUID()}.${extension}`;
+
+          const rutaArchivo = `${tiendaId}/${productoCreado.id}/${nombreArchivo}`;
+
+          // Subir archivo al bucket
+          const { error: errorSubida } = await supabase.storage
+            .from("productos")
+            .upload(rutaArchivo, archivo, {
+              contentType: archivo.type,
+              upsert: false,
+            });
+
+          if (errorSubida) {
+            erroresFotografias.push(`${archivo.name}: ${errorSubida.message}`);
+            continue;
+          }
+
+          const { data: urlPublica } = supabase.storage
+            .from("productos")
+            .getPublicUrl(rutaArchivo);
+
+          const imagenUrl = urlPublica.publicUrl;
+
+          // Registrar relación entre fotografía y producto
+          const { data: imagenGuardada, error: errorImagen } = await supabase
+            .from("producto_imagenes")
+            .insert({
+              tienda_id: tiendaId,
+              producto_id: productoCreado.id,
+              imagen_url: imagenUrl,
+              imagen_original_url: imagenUrl,
+              es_principal: fotografiasSubidas === 0,
+              orden: fotografiasSubidas + 1,
+            })
+            .select(
+              "id, producto_id, imagen_url, imagen_original_url, es_principal, orden",
+            )
+            .single();
+
+          if (errorImagen || !imagenGuardada) {
+            await supabase.storage.from("productos").remove([rutaArchivo]);
+
+            erroresFotografias.push(
+              `${archivo.name}: ${
+                errorImagen?.message ??
+                "No se recibieron los datos de la fotografía."
+              }`,
+            );
+
+            continue;
+          }
+
+          setImagenes((actuales) => [
+            ...actuales,
+            imagenGuardada as ImagenProducto,
+          ]);
+
+          fotografiasSubidas++;
+        } catch {
+          erroresFotografias.push(
+            `${archivo.name}: ocurrió un error inesperado.`,
+          );
+        }
+      }
+
+      // 3. Limpiar formulario
+      setNombreNuevo("");
+      setDescripcionNueva("");
+      setPrecioNuevo("");
+      setFotografiasProducto([]);
+
+      // 4. Informar el resultado
+      if (erroresFotografias.length > 0) {
+        setMensaje(
+          `Producto registrado correctamente. Se subieron ${fotografiasSubidas} de ${fotografiasProducto.length} fotografías.`,
+        );
+
+        setError(
+          `Algunas fotografías no pudieron guardarse:\n${erroresFotografias.join("\n")}`,
+        );
+      } else if (fotografiasSubidas > 0) {
+        setMensaje(
+          `¡Producto y ${fotografiasSubidas} fotografía(s) registrada(s) correctamente!`,
+        );
+      } else {
+        setMensaje("¡Producto registrado correctamente!");
+      }
+    } catch {
+      setError("Ocurrió un error inesperado al registrar el producto.");
+    } finally {
+      registroProductoEnCurso.current = false;
+      setGuardando(false);
+    }
+  }
+
+  // Crear una categoría
+  async function registrarCategoria(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    setError("");
+    setMensaje("");
+
+    const nombre = nombreCategoriaNueva.trim();
+
+    if (!nombre) {
+      setError("Escribe el nombre de la categoría.");
+      return;
+    }
+
+    setGuardandoCategoria(true);
+
+    const slugBase = nombre
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+
+    try {
+      const { data, error: errorRegistro } = await supabase
+        .from("categorias")
+        .insert({
+          tienda_id: tiendaId,
+          nombre,
+          descripcion: descripcionCategoriaNueva.trim() || null,
+          slug: `${slugBase}-${Date.now()}`,
+          activo: true,
+          orden: categorias.length + 1,
+        })
+        .select("id, nombre, descripcion, slug, activo, orden")
+        .single();
+
+      if (errorRegistro || !data) {
+        setError(
+          `No se pudo registrar la categoría: ${
+            errorRegistro?.message ?? "No se recibieron datos."
+          }`,
+        );
+        return;
+      }
+
+      const nuevaCategoria = data as Categoria;
+
+      setCategorias((actuales) => [...actuales, nuevaCategoria]);
+      setCategoriaNueva(nuevaCategoria.id);
+      setNombreCategoriaNueva("");
+      setDescripcionCategoriaNueva("");
+
+      setMensaje("¡Categoría registrada correctamente!");
+    } catch {
+      setError("Ocurrió un error inesperado al registrar la categoría.");
+    } finally {
+      setGuardandoCategoria(false);
+    }
+  }
+
+  // Preparar una categoría para editar
+  function prepararEdicionCategoria(categoria: Categoria) {
+    setCategoriaEditando(categoria.id);
+    setNombreCategoriaNueva(categoria.nombre);
+    setDescripcionCategoriaNueva(categoria.descripcion ?? "");
+    setError("");
+    setMensaje("");
+  }
+
+  // Cancelar edición
+  function cancelarEdicionCategoria() {
+    setCategoriaEditando(null);
+    setNombreCategoriaNueva("");
+    setDescripcionCategoriaNueva("");
+  }
+
+  // Actualizar una categoría
+  async function actualizarCategoria(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (!categoriaEditando) return;
+
+    setError("");
+    setMensaje("");
+
+    const nombre = nombreCategoriaNueva.trim();
+
+    if (!nombre) {
+      setError("El nombre de la categoría es obligatorio.");
+      return;
+    }
+
+    setGuardandoCategoria(true);
+
+    try {
+      const { data, error: errorActualizacion } = await supabase
+        .from("categorias")
+        .update({
+          nombre,
+          descripcion: descripcionCategoriaNueva.trim() || null,
+        })
+        .eq("id", categoriaEditando)
+        .eq("tienda_id", tiendaId)
+        .select("id, nombre, descripcion, slug, activo, orden")
+        .single();
+
+      if (errorActualizacion || !data) {
+        setError(
+          `No se pudo actualizar la categoría: ${
+            errorActualizacion?.message ?? "No se recibieron datos."
+          }`,
+        );
+        return;
+      }
+
+      setCategorias((actuales) =>
+        actuales.map((categoria) =>
+          categoria.id === categoriaEditando ? (data as Categoria) : categoria,
+        ),
+      );
+
+      cancelarEdicionCategoria();
+      setMensaje("¡Categoría actualizada correctamente!");
+    } catch {
+      setError("Ocurrió un error inesperado al actualizar la categoría.");
+    } finally {
+      setGuardandoCategoria(false);
+    }
+  }
+
+  // Activar o desactivar una categoría
+  async function cambiarEstadoCategoria(categoria: Categoria) {
+    setError("");
+    setMensaje("");
+
+    const nuevoEstado = !categoria.activo;
+
+    if (!nuevoEstado) {
+      const { count, error: errorProductos } = await supabase
+        .from("productos")
+        .select("id", { count: "exact", head: true })
+        .eq("tienda_id", tiendaId)
+        .eq("categoria_id", categoria.id)
+        .eq("activo", true);
+
+      if (errorProductos) {
+        setError(
+          `No se pudo verificar sus productos: ${errorProductos.message}`,
+        );
+        return;
+      }
+
+      if ((count ?? 0) > 0) {
+        setError(
+          "No puedes desactivar esta categoría porque tiene productos activos. Primero desactiva o cambia de categoría esos productos.",
+        );
+        return;
+      }
+    }
+
+    const { error: errorEstado } = await supabase
+      .from("categorias")
+      .update({ activo: nuevoEstado })
+      .eq("id", categoria.id)
+      .eq("tienda_id", tiendaId);
+
+    if (errorEstado) {
+      setError(`No se pudo cambiar el estado: ${errorEstado.message}`);
+      return;
+    }
+
+    setCategorias((actuales) =>
+      actuales.map((item) =>
+        item.id === categoria.id ? { ...item, activo: nuevoEstado } : item,
+      ),
+    );
+
+    if (!nuevoEstado && categoriaNueva === categoria.id) {
+      setCategoriaNueva("");
+    }
+
+    setMensaje(
+      nuevoEstado
+        ? "Categoría activada correctamente."
+        : "Categoría desactivada correctamente.",
+    );
+  }
+
+  // Eliminar categoría solo si no tiene productos asociados
+  async function eliminarCategoria(categoria: Categoria) {
+    setError("");
+    setMensaje("");
+
+    const confirmar = window.confirm(
+      `¿Seguro que deseas eliminar la categoría "${categoria.nombre}"? Esta acción no se puede deshacer.`,
+    );
+
+    if (!confirmar) return;
+
+    const { count, error: errorProductos } = await supabase
+      .from("productos")
+      .select("id", { count: "exact", head: true })
+      .eq("tienda_id", tiendaId)
+      .eq("categoria_id", categoria.id);
+
+    if (errorProductos) {
+      setError(`No se pudo verificar sus productos: ${errorProductos.message}`);
+      return;
+    }
+
+    if ((count ?? 0) > 0) {
+      setError(
+        "No se puede eliminar esta categoría porque tiene productos asociados. Puedes desactivarla si ya no deseas utilizarla.",
+      );
+      return;
+    }
+
+    const { error: errorEliminacion } = await supabase
+      .from("categorias")
+      .delete()
+      .eq("id", categoria.id)
+      .eq("tienda_id", tiendaId);
+
+    if (errorEliminacion) {
+      setError(`No se pudo eliminar la categoría: ${errorEliminacion.message}`);
+      return;
+    }
+
+    setCategorias((actuales) =>
+      actuales.filter((item) => item.id !== categoria.id),
+    );
+
+    setMensaje("Categoría eliminada correctamente.");
+  }
+
+  // Subir fotografía y vincularla con un producto
+  async function subirFotografia(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    setError("");
+    setMensaje("");
+
+    if (!productoImagenId) {
+      setError("Selecciona un producto.");
+      return;
+    }
+
+    if (!archivoImagen) {
+      setError("Selecciona una fotografía.");
+      return;
+    }
+
+    const productoExiste = productos.some(
+      (producto) => producto.id === productoImagenId,
+    );
+
+    if (!productoExiste) {
+      setError("El producto seleccionado no pertenece a esta tienda.");
+      return;
+    }
+
+    const tiposPermitidos = ["image/jpeg", "image/png", "image/webp"];
+
+    if (!tiposPermitidos.includes(archivoImagen.type)) {
+      setError("Solo se permiten fotografías JPG, PNG o WEBP.");
+      return;
+    }
+
+    if (archivoImagen.size > 5 * 1024 * 1024) {
+      setError("La fotografía no puede superar los 5 MB.");
+      return;
+    }
+
+    setSubiendoImagen(true);
+
+    let rutaArchivo = "";
+
+    try {
+      const extension =
+        archivoImagen.type === "image/jpeg"
+          ? "jpg"
+          : archivoImagen.type === "image/png"
+            ? "png"
+            : "webp";
+
+      const nombreArchivo = `${crypto.randomUUID()}.${extension}`;
+
+      rutaArchivo = `${tiendaId}/${productoImagenId}/${nombreArchivo}`;
+
+      const { error: errorSubida } = await supabase.storage
+        .from("productos")
+        .upload(rutaArchivo, archivoImagen, {
+          cacheControl: "3600",
+          contentType: archivoImagen.type,
+          upsert: false,
+        });
+
+      if (errorSubida) {
+        setError(`No se pudo subir la fotografía: ${errorSubida.message}`);
+        return;
+      }
+
+      const { data: urlPublica } = supabase.storage
+        .from("productos")
+        .getPublicUrl(rutaArchivo);
+
+      const imagenUrl = urlPublica.publicUrl;
+
+      const imagenesDelProducto = imagenes.filter(
+        (imagen) => imagen.producto_id === productoImagenId,
+      );
+
+      const { data, error: errorRegistro } = await supabase
+        .from("producto_imagenes")
+        .insert({
+          tienda_id: tiendaId,
+          producto_id: productoImagenId,
+          imagen_url: imagenUrl,
+          es_principal: imagenesDelProducto.length === 0,
+          orden: imagenesDelProducto.length + 1,
+        })
+        .select(
+          "id, producto_id, imagen_url, imagen_original_url, es_principal, orden",
+        )
+        .single();
+
+      if (errorRegistro || !data) {
+        await supabase.storage.from("productos").remove([rutaArchivo]);
+
+        setError(
+          `La fotografía se subió, pero no se pudo registrar: ${
+            errorRegistro?.message ?? "Supabase no devolvió los datos."
+          }`,
+        );
+        return;
+      }
+
+      setImagenes((actuales) => [...actuales, data as ImagenProducto]);
+
+      setArchivoImagen(null);
+      setClaveInputArchivo((actual) => actual + 1);
+
+      setMensaje("¡Fotografía subida y vinculada correctamente!");
+    } catch {
+      if (rutaArchivo) {
+        await supabase.storage.from("productos").remove([rutaArchivo]);
+      }
+
+      setError("Ocurrió un error inesperado al subir la fotografía.");
+    } finally {
+      setSubiendoImagen(false);
+    }
+  }
+
+  // Guardar fotografías originales y editadas desde nuestro editor
+  async function guardarFotografiasPreparadas(fotografias: ImagenPreparada[]) {
+    setError("");
+    setMensaje("");
+
+    if (!productoImagenId) {
+      setError("Primero selecciona un producto.");
+      return;
+    }
+
+    if (fotografias.length === 0) {
+      setError("No hay fotografías preparadas para guardar.");
+      return;
+    }
+
+    const productoExiste = productos.some(
+      (producto) => producto.id === productoImagenId,
+    );
+
+    if (!productoExiste) {
+      setError("El producto seleccionado no pertenece a esta tienda.");
+      return;
+    }
+
+    setSubiendoImagen(true);
+
+    let cantidadGuardada = imagenes.filter(
+      (imagen) => imagen.producto_id === productoImagenId,
+    ).length;
+
+    try {
+      for (const fotografia of fotografias) {
+        const archivoOriginal = fotografia.original;
+        const archivoEditado = fotografia.editada;
+
+        const extensiones: Record<string, string> = {
+          "image/jpeg": "jpg",
+          "image/png": "png",
+          "image/webp": "webp",
+        };
+
+        if (
+          !extensiones[archivoOriginal.type] ||
+          archivoEditado.type !== "image/jpeg"
+        ) {
+          throw new Error("Una fotografía tiene un formato no permitido.");
+        }
+
+        const identificador = crypto.randomUUID();
+
+        const rutaOriginal = `${tiendaId}/${productoImagenId}/${identificador}-original.${extensiones[archivoOriginal.type]}`;
+
+        const rutaEditada = `${tiendaId}/${productoImagenId}/${identificador}-editada.jpg`;
+
+        const { error: errorOriginal } = await supabase.storage
+          .from("productos")
+          .upload(rutaOriginal, archivoOriginal, {
+            cacheControl: "3600",
+            contentType: archivoOriginal.type,
+            upsert: false,
+          });
+
+        if (errorOriginal) {
+          throw new Error(
+            `No se pudo guardar el original: ${errorOriginal.message}`,
+          );
+        }
+
+        const { error: errorEditada } = await supabase.storage
+          .from("productos")
+          .upload(rutaEditada, archivoEditado, {
+            cacheControl: "3600",
+            contentType: "image/jpeg",
+            upsert: false,
+          });
+
+        if (errorEditada) {
+          await supabase.storage.from("productos").remove([rutaOriginal]);
+
+          throw new Error(
+            `No se pudo guardar la versión editada: ${errorEditada.message}`,
+          );
+        }
+
+        const { data: urlOriginal } = supabase.storage
+          .from("productos")
+          .getPublicUrl(rutaOriginal);
+
+        const { data: urlEditada } = supabase.storage
+          .from("productos")
+          .getPublicUrl(rutaEditada);
+
+        const { data, error: errorRegistro } = await supabase
+          .from("producto_imagenes")
+          .insert({
+            tienda_id: tiendaId,
+            producto_id: productoImagenId,
+            imagen_url: urlEditada.publicUrl,
+            imagen_original_url: urlOriginal.publicUrl,
+            es_principal: cantidadGuardada === 0,
+            orden: cantidadGuardada + 1,
+          })
+          .select(
+            "id, producto_id, imagen_url, imagen_original_url, es_principal, orden",
+          )
+          .single();
+
+        if (errorRegistro || !data) {
+          await supabase.storage
+            .from("productos")
+            .remove([rutaOriginal, rutaEditada]);
+
+          throw new Error(
+            `No se pudo registrar la fotografía: ${
+              errorRegistro?.message ?? "No se recibieron datos."
+            }`,
+          );
+        }
+
+        setImagenes((actuales) => [...actuales, data as ImagenProducto]);
+
+        cantidadGuardada++;
+      }
+
+      setMensaje(
+        `¡Se guardaron correctamente ${fotografias.length} fotografía(s), conservando sus originales!`,
+      );
+    } catch (errorDesconocido) {
+      setError(
+        errorDesconocido instanceof Error
+          ? errorDesconocido.message
+          : "Ocurrió un error inesperado al guardar las fotografías.",
+      );
+    } finally {
+      setSubiendoImagen(false);
+    }
+  }
+
+  // Obtener el nombre de una categoría
+  function nombreCategoria(categoriaId: string) {
+    return (
+      categorias.find((categoria) => categoria.id === categoriaId)?.nombre ??
+      "Sin categoría"
+    );
+  }
+
+  // Obtener el nombre de un producto
+  function nombreProducto(productoId: string) {
+    return (
+      productos.find((producto) => producto.id === productoId)?.nombre ??
+      "Producto no encontrado"
+    );
+  }
+
+  return (
+    <main className="flex min-h-screen bg-[#fffaf9] text-[#513b40]">
+      {/* MENÚ LATERAL */}
+      <aside className="w-64 bg-white p-6 shadow-md">
+        <h1 className="mb-10 text-xl font-bold text-pink-800">
+          🌷 Florería Ángela
+        </h1>
+
+        <p className="mb-4 text-xs font-semibold uppercase tracking-wider text-gray-400">
+          Administración
+        </p>
+
+        <nav className="space-y-2">
+          {opciones.map((opcion) => (
+            <button
+              key={opcion.nombre}
+              onClick={() => {
+                setSeccion(opcion.nombre);
+                setError("");
+                setMensaje("");
+              }}
+              className={`w-full rounded-xl px-4 py-3 text-left font-medium transition ${
+                seccion === opcion.nombre
+                  ? "bg-pink-100 text-pink-800"
+                  : "text-gray-600 hover:bg-pink-50"
+              }`}
+            >
+              <span className="mr-3">{opcion.icono}</span>
+              {opcion.nombre}
+            </button>
+          ))}
+        </nav>
+
+        <div className="mt-12 border-t pt-5">
+          <Link
+            href="/"
+            className="font-medium text-gray-500 hover:text-pink-700"
+          >
+            ← Volver a la tienda
+          </Link>
+        </div>
+      </aside>
+
+      {/* CONTENIDO PRINCIPAL */}
+      <section className="flex-1 p-8">
+        <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-3xl font-bold">{seccion}</h2>
+            <p className="mt-1 text-gray-500">
+              Panel de administración de Florería Ángela
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="rounded-full bg-pink-100 px-4 py-2 text-sm font-medium text-pink-800">
+              Administrador
+            </span>
+
+            <BotonCerrarSesion />
+          </div>
+        </header>
+
+        {/* MENSAJES DE ERROR */}
+        {error && (
+          <div className="mb-6 rounded-xl bg-red-50 p-4 text-red-700">
+            {error}
+          </div>
+        )}
+
+        {cargando ? (
+          <div className="rounded-2xl bg-white p-8 shadow-sm">
+            Cargando información de la tienda...
+          </div>
+        ) : (
+          <>
+            {/* INICIO */}
+            {seccion === "Inicio" && (
+              <div className="grid gap-6 md:grid-cols-3">
+                <div className="rounded-2xl bg-white p-6 shadow-sm">
+                  <p className="text-gray-500">Productos registrados</p>
+                  <p className="mt-3 text-4xl font-bold text-pink-700">
+                    {productos.length}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-white p-6 shadow-sm">
+                  <p className="text-gray-500">Categorías</p>
+                  <p className="mt-3 text-4xl font-bold text-pink-700">
+                    {categorias.length}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-white p-6 shadow-sm">
+                  <p className="text-gray-500">Estado de la tienda</p>
+                  <p className="mt-3 text-xl font-bold text-green-600">
+                    Activa
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* PRODUCTOS */}
+            {seccion === "Productos" && (
+              <div className="rounded-2xl bg-white p-8 shadow-sm">
+                <form
+                  onSubmit={registrarProducto}
+                  className="mb-8 rounded-2xl border border-pink-100 bg-pink-50/40 p-6"
+                >
+                  <h3 className="mb-5 text-xl font-semibold">
+                    Registrar nuevo producto
+                  </h3>
+
+                  {/* SELECCIÓN DE FOTOGRAFÍAS */}
+                  <div className="mb-5 rounded-xl border border-dashed border-pink-300 bg-white p-5">
+                    <label
+                      htmlFor="fotografias-producto"
+                      className="mb-2 block font-semibold"
+                    >
+                      Fotografías del producto
+                    </label>
+
+                    <p className="mb-3 text-sm text-gray-500">
+                      Selecciona una o varias fotografías desde tu computadora o
+                      celular. Formatos JPG, PNG o WEBP; máximo 5 MB cada una.
+                    </p>
+
+                    <input
+                      id="fotografias-producto"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      onChange={(e) =>
+                        seleccionarFotografiasProducto(e.target.files)
+                      }
+                      className="block w-full text-sm"
+                    />
+
+                    {vistasPreviasProducto.length > 0 && (
+                      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                        {vistasPreviasProducto.map((url, indice) => (
+                          <div
+                            key={`${url}-${indice}`}
+                            className="overflow-hidden rounded-xl border bg-gray-50"
+                          >
+                            <img
+                              src={url}
+                              alt={`Vista previa ${indice + 1}`}
+                              className="h-32 w-full object-cover"
+                            />
+
+                            <p className="truncate px-2 py-1 text-xs text-gray-600">
+                              {fotografiasProducto[indice]?.name}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {fotografiasProducto.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFotografiasProducto([]);
+                          setError("");
+                        }}
+                        className="mt-3 text-sm font-medium text-red-600 hover:underline"
+                      >
+                        Quitar todas las fotografías
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <input
+                      type="text"
+                      placeholder="Nombre del producto"
+                      value={nombreNuevo}
+                      onChange={(e) => setNombreNuevo(e.target.value)}
+                      required
+                      className="rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                    />
+
+                    <input
+                      type="number"
+                      placeholder="Precio en soles"
+                      min="0.01"
+                      step="0.01"
+                      value={precioNuevo}
+                      onChange={(e) => setPrecioNuevo(e.target.value)}
+                      required
+                      className="rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                    />
+
+                    <select
+                      value={categoriaNueva}
+                      onChange={(e) => setCategoriaNueva(e.target.value)}
+                      required
+                      className="rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                    >
+                      <option value="">Seleccionar categoría</option>
+
+                      {categorias
+                        .filter((categoria) => categoria.activo)
+                        .map((categoria) => (
+                          <option key={categoria.id} value={categoria.id}>
+                            {categoria.nombre}
+                          </option>
+                        ))}
+                    </select>
+
+                    <textarea
+                      placeholder="Descripción del producto"
+                      value={descripcionNueva}
+                      onChange={(e) => setDescripcionNueva(e.target.value)}
+                      rows={3}
+                      className="rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={
+                      guardando ||
+                      !categorias.some((categoria) => categoria.activo)
+                    }
+                    className="mt-5 rounded-xl bg-pink-700 px-6 py-3 font-semibold text-white transition hover:bg-pink-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {guardando ? "Guardando..." : "＋ Registrar producto"}
+                  </button>
+
+                  {!categorias.some((categoria) => categoria.activo) && (
+                    <p className="mt-3 text-sm text-amber-700">
+                      Primero debes registrar o activar una categoría.
+                    </p>
+                  )}
+                </form>
+
+                {mensaje && (
+                  <p className="mb-5 rounded-xl bg-green-50 p-4 text-green-700">
+                    {mensaje}
+                  </p>
+                )}
+
+                <div className="mb-6">
+                  <h3 className="text-xl font-semibold">
+                    Productos de mi tienda
+                  </h3>
+
+                  <p className="mt-2 text-gray-500">
+                    Aquí se muestran los productos registrados en Supabase.
+                  </p>
+                </div>
+
+                {productos.length === 0 ? (
+                  <p className="rounded-xl bg-gray-50 p-5 text-gray-500">
+                    Todavía no hay productos registrados en esta tienda.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {productos.map((producto) => (
+                      <div
+                        key={producto.id}
+                        className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-100 p-5"
+                      >
+                        <div>
+                          <h4 className="font-semibold text-gray-800">
+                            {producto.nombre}
+                          </h4>
+
+                          <p className="mt-1 text-sm text-gray-500">
+                            {nombreCategoria(producto.categoria_id)}
+                          </p>
+
+                          {producto.descripcion && (
+                            <p className="mt-1 text-sm text-gray-500">
+                              {producto.descripcion}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="text-right">
+                          <p className="font-bold text-pink-700">
+                            {Number(producto.precio).toLocaleString("es-PE", {
+                              style: "currency",
+                              currency: "PEN",
+                            })}
+                          </p>
+
+                          <span
+                            className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-medium ${
+                              producto.activo
+                                ? "bg-green-100 text-green-700"
+                                : "bg-gray-100 text-gray-600"
+                            }`}
+                          >
+                            {producto.activo ? "Activo" : "Inactivo"}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* CATEGORÍAS */}
+            {seccion === "Categorías" && (
+              <div className="space-y-8">
+                <div className="rounded-2xl bg-white p-8 shadow-sm">
+                  <h3 className="text-xl font-semibold">
+                    {categoriaEditando
+                      ? "Editar categoría"
+                      : "Registrar nueva categoría"}
+                  </h3>
+
+                  <form
+                    onSubmit={
+                      categoriaEditando
+                        ? actualizarCategoria
+                        : registrarCategoria
+                    }
+                    className="mt-6 space-y-4"
+                  >
+                    <div>
+                      <label className="mb-2 block font-medium">
+                        Nombre de la categoría
+                      </label>
+
+                      <input
+                        type="text"
+                        value={nombreCategoriaNueva}
+                        onChange={(e) =>
+                          setNombreCategoriaNueva(e.target.value)
+                        }
+                        placeholder="Ejemplo: Rosas, Cumpleaños, Bodas..."
+                        required
+                        className="w-full rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block font-medium">
+                        Descripción (opcional)
+                      </label>
+
+                      <textarea
+                        value={descripcionCategoriaNueva}
+                        onChange={(e) =>
+                          setDescripcionCategoriaNueva(e.target.value)
+                        }
+                        placeholder="Describe brevemente esta categoría"
+                        rows={3}
+                        className="w-full rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap gap-3">
+                      <button
+                        type="submit"
+                        disabled={guardandoCategoria}
+                        className="rounded-xl bg-pink-700 px-6 py-3 font-semibold text-white hover:bg-pink-800 disabled:opacity-50"
+                      >
+                        {guardandoCategoria
+                          ? "Guardando..."
+                          : categoriaEditando
+                            ? "Guardar cambios"
+                            : "＋ Crear categoría"}
+                      </button>
+
+                      {categoriaEditando && (
+                        <button
+                          type="button"
+                          onClick={cancelarEdicionCategoria}
+                          className="rounded-xl border px-6 py-3 font-medium text-gray-600 hover:bg-gray-50"
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                    </div>
+                  </form>
+                </div>
+
+                {mensaje && (
+                  <p className="rounded-xl bg-green-50 p-4 text-green-700">
+                    {mensaje}
+                  </p>
+                )}
+
+                <div className="rounded-2xl bg-white p-8 shadow-sm">
+                  <h3 className="text-xl font-semibold">
+                    Categorías de mi tienda
+                  </h3>
+
+                  <p className="mt-2 text-gray-500">
+                    Administra las categorías de tu catálogo.
+                  </p>
+
+                  {categorias.length === 0 ? (
+                    <p className="mt-5 rounded-xl bg-gray-50 p-5 text-gray-500">
+                      Todavía no hay categorías registradas.
+                    </p>
+                  ) : (
+                    <div className="mt-6 space-y-4">
+                      {categorias.map((categoria) => (
+                        <div
+                          key={categoria.id}
+                          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-100 p-5"
+                        >
+                          <div>
+                            <h4 className="font-semibold text-gray-800">
+                              {categoria.nombre}
+                            </h4>
+
+                            {categoria.descripcion && (
+                              <p className="mt-1 text-sm text-gray-500">
+                                {categoria.descripcion}
+                              </p>
+                            )}
+
+                            <span
+                              className={`mt-2 inline-block rounded-full px-3 py-1 text-xs font-medium ${
+                                categoria.activo
+                                  ? "bg-green-100 text-green-700"
+                                  : "bg-gray-100 text-gray-600"
+                              }`}
+                            >
+                              {categoria.activo ? "Activa" : "Inactiva"}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                prepararEdicionCategoria(categoria)
+                              }
+                              className="rounded-lg border border-pink-200 px-4 py-2 text-sm font-medium text-pink-700 hover:bg-pink-50"
+                            >
+                              Editar
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => cambiarEstadoCategoria(categoria)}
+                              className="rounded-lg border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                            >
+                              {categoria.activo ? "Desactivar" : "Activar"}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => eliminarCategoria(categoria)}
+                              className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                            >
+                              Eliminar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* FOTOGRAFÍAS */}
+            {seccion === "Fotografías" && (
+              <div className="space-y-8">
+                <div className="rounded-2xl bg-white p-6 shadow-sm sm:p-8">
+                  <h3 className="text-xl font-semibold">
+                    Fotografías de productos
+                  </h3>
+
+                  <p className="mt-2 text-gray-500">
+                    Elige cómo deseas preparar las fotografías de tus productos.
+                  </p>
+
+                  <div className="mt-6">
+                    <label className="mb-2 block font-medium">
+                      Seleccionar producto
+                    </label>
+
+                    <select
+                      value={productoImagenId}
+                      onChange={(e) => {
+                        setProductoImagenId(e.target.value);
+                        setArchivoImagen(null);
+                        setMensaje("");
+                        setModoFotografias("directa");
+                      }}
+                      disabled={productos.length === 0 || subiendoImagen}
+                      className="w-full rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                    >
+                      <option value="">Seleccionar producto</option>
+
+                      {productos.map((producto) => (
+                        <option key={producto.id} value={producto.id}>
+                          {producto.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {productos.length === 0 ? (
+                    <p className="mt-5 rounded-xl bg-amber-50 p-4 text-amber-800">
+                      Primero debes registrar un producto.
+                    </p>
+                  ) : productoImagenId ? (
+                    <>
+                      <div className="mt-8 grid gap-4 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModoFotografias("directa");
+                            setMensaje("");
+                          }}
+                          disabled={subiendoImagen}
+                          className={`rounded-2xl border-2 p-5 text-left transition ${
+                            modoFotografias === "directa"
+                              ? "border-pink-600 bg-pink-50"
+                              : "border-gray-200 hover:border-pink-300"
+                          }`}
+                        >
+                          <span className="text-3xl">📤</span>
+                          <span className="mt-3 block font-semibold">
+                            Subir directamente
+                          </span>
+                          <span className="mt-1 block text-sm text-gray-500">
+                            Utiliza una fotografía que ya tienes preparada.
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModoFotografias("editor");
+                            setArchivoImagen(null);
+                            setMensaje("");
+                          }}
+                          disabled={subiendoImagen}
+                          className={`rounded-2xl border-2 p-5 text-left transition ${
+                            modoFotografias === "editor"
+                              ? "border-pink-600 bg-pink-50"
+                              : "border-gray-200 hover:border-pink-300"
+                          }`}
+                        >
+                          <span className="text-3xl">🎨</span>
+                          <span className="mt-3 block font-semibold">
+                            Editar y subir
+                          </span>
+                          <span className="mt-1 block text-sm text-gray-500">
+                            Mejora, recorta y ajusta tus fotografías antes de
+                            guardarlas.
+                          </span>
+                        </button>
+                      </div>
+
+                      {modoFotografias === "directa" && (
+                        <div className="mt-6 rounded-2xl border border-gray-200 p-5">
+                          <h4 className="font-semibold">
+                            Subir fotografía directamente
+                          </h4>
+
+                          <p className="mt-2 text-sm text-gray-500">
+                            Selecciona una fotografía desde tu computadora o
+                            celular. No necesitas utilizar el editor.
+                          </p>
+
+                          <form
+                            onSubmit={subirFotografia}
+                            className="mt-5 space-y-5"
+                          >
+                            <div>
+                              <label className="mb-2 block font-medium">
+                                Seleccionar fotografía
+                              </label>
+
+                              <input
+                                key={claveInputArchivo}
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                onChange={(e) =>
+                                  setArchivoImagen(e.target.files?.[0] ?? null)
+                                }
+                                disabled={subiendoImagen}
+                                required
+                                className="block w-full rounded-xl border bg-white p-3"
+                              />
+
+                              <p className="mt-2 text-xs text-gray-500">
+                                Formatos JPG, PNG y WEBP. Máximo actual: 5 MB.
+                              </p>
+
+                              {archivoImagen && (
+                                <p className="mt-2 text-sm text-pink-700">
+                                  Archivo seleccionado: {archivoImagen.name}
+                                </p>
+                              )}
+                            </div>
+
+                            <button
+                              type="submit"
+                              disabled={subiendoImagen || !archivoImagen}
+                              className="rounded-xl bg-pink-700 px-6 py-3 font-semibold text-white transition hover:bg-pink-800 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {subiendoImagen
+                                ? "Subiendo fotografía..."
+                                : "＋ Subir fotografía"}
+                            </button>
+                          </form>
+                        </div>
+                      )}
+
+                      {modoFotografias === "editor" && (
+                        <div className="mt-6 border-t pt-6">
+                          <EditorFotografias
+                            onImagesReady={guardarFotografiasPreparadas}
+                          />
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="mt-5 rounded-xl bg-gray-50 p-4 text-gray-600">
+                      Selecciona un producto para continuar.
+                    </p>
+                  )}
+
+                  {mensaje && (
+                    <p className="mt-5 rounded-xl bg-green-50 p-4 text-green-700">
+                      {mensaje}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-2xl bg-white p-6 shadow-sm sm:p-8">
+                  <h3 className="text-xl font-semibold">
+                    Fotografías de mis productos
+                  </h3>
+
+                  <p className="mt-2 text-gray-500">
+                    Aquí encontrarás las fotografías originales y editadas
+                    vinculadas a los productos de tu tienda.
+                  </p>
+
+                  {imagenes.length === 0 ? (
+                    <p className="mt-5 rounded-xl bg-gray-50 p-5 text-gray-500">
+                      Todavía no hay fotografías registradas.
+                    </p>
+                  ) : (
+                    <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      {imagenes.map((imagen) => (
+                        <div
+                          key={imagen.id}
+                          className="overflow-hidden rounded-xl border border-gray-100"
+                        >
+                          <img
+                            src={imagen.imagen_url}
+                            alt={nombreProducto(imagen.producto_id)}
+                            className="h-52 w-full bg-gray-50 object-cover"
+                          />
+
+                          <div className="p-4">
+                            <p className="font-semibold text-gray-800">
+                              {nombreProducto(imagen.producto_id)}
+                            </p>
+
+                            {imagen.es_principal && (
+                              <span className="mt-2 inline-block rounded-full bg-pink-100 px-3 py-1 text-xs font-medium text-pink-800">
+                                Fotografía principal
+                              </span>
+                            )}
+
+                            {imagen.imagen_original_url && (
+                              <a
+                                href={imagen.imagen_original_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="mt-3 block text-sm font-medium text-pink-700 hover:underline"
+                              >
+                                Ver fotografía original
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* CONFIGURACIÓN */}
+            {seccion === "Configuración" && (
+              <div className="rounded-2xl bg-white p-8 shadow-sm">
+                <h3 className="text-xl font-semibold">
+                  Administración de configuración
+                </h3>
+
+                <p className="mt-3 text-gray-500">
+                  Aquí construiremos las herramientas de esta sección.
+                </p>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </main>
+  );
+}

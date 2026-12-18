@@ -8,7 +8,7 @@ export const productos = [
     imagen: "/productos/ramo_01.jpeg",
     imagenes: [
         "/productos/ramo_01.jpeg",],
-    categoria: "amor",
+    categoria: "Amor",
   },
   {
     id: 2,
@@ -18,7 +18,7 @@ export const productos = [
     imagen: "/productos/ramo_02.jpeg",
     imagenes: [
         "/productos/ramo_02.jpeg",],
-    categoria: "aniversarios",  
+    categoria: "Aniversarios",  
   },
   {
     id: 3,
@@ -29,7 +29,7 @@ export const productos = [
     imagenes: [
         "/productos/ramo_03.jpeg",
     ],
-    categoria: "cumpleaños",
+    categoria: "Cumpleaños",
 
   },
   {
@@ -41,20 +41,20 @@ export const productos = [
     imagenes: [
         "/productos/ramo_04.jpeg",
     ],
-    categoria: "cumpleaños",
+    categoria: "Cumpleaños",
 
   },
    {
     id: 5,
     nombre: "Ramo especial",
-    descripcion: "Un hermoso ramo de 24 rosas azules para expresar tus sentimientos.",
+    descripcion: "Un hermoso ramo de 12 Gerberas azules para expresar tus sentimientos.",
     precio: 110,
     imagen: "/productos/ramo_05.jpeg",
     imagenes: [
         "/productos/ramo_05.jpeg",
         "/productos/ramo_lateral_05.jpeg",
     ],
-    categoria: "amor",
+    categoria: "Amor",
 
   },
   

@@ -1,8 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
-import Image from "next/image";
+import { useState, type TouchEvent } from "react";
 
 type Props = {
   imagenes: string[];
@@ -12,9 +11,16 @@ type Props = {
 export default function GaleriaProducto({ imagenes, nombre }: Props) {
   const [imagenActiva, setImagenActiva] = useState(0);
   const [ampliada, setAmpliada] = useState(false);
-  const [inicioDeslizamiento, setInicioDeslizamiento] = useState<number | null>(null);
+  const [inicioDeslizamiento, setInicioDeslizamiento] =
+    useState<number | null>(null);
 
-  if (imagenes.length === 0) return null;
+  if (imagenes.length === 0) {
+    return (
+      <div className="flex h-80 items-center justify-center bg-white text-[#796B6D]">
+        Fotografía próximamente
+      </div>
+    );
+  }
 
   const cambiarImagen = (direccion: number) => {
     setImagenActiva((actual) =>
@@ -22,14 +28,15 @@ export default function GaleriaProducto({ imagenes, nombre }: Props) {
     );
   };
 
-  const iniciarDeslizamiento = (e: React.TouchEvent<HTMLDivElement>) => {
+  const iniciarDeslizamiento = (e: TouchEvent<HTMLDivElement>) => {
     setInicioDeslizamiento(e.touches[0].clientX);
   };
 
-  const finalizarDeslizamiento = (e: React.TouchEvent<HTMLDivElement>) => {
+  const finalizarDeslizamiento = (e: TouchEvent<HTMLDivElement>) => {
     if (inicioDeslizamiento === null) return;
 
-    const diferencia = e.changedTouches[0].clientX - inicioDeslizamiento;
+    const diferencia =
+      e.changedTouches[0].clientX - inicioDeslizamiento;
 
     if (Math.abs(diferencia) > 50) {
       cambiarImagen(diferencia > 0 ? -1 : 1);
@@ -42,12 +49,10 @@ export default function GaleriaProducto({ imagenes, nombre }: Props) {
     <>
       <div className="w-full">
         <div className="relative flex h-80 items-center justify-center overflow-hidden rounded-xl bg-white">
-          <Image
+          <img
             src={imagenes[imagenActiva]}
             alt={`${nombre} - fotografía ${imagenActiva + 1}`}
-            fill
-            sizes="(max-width: 768px) 100vw, 50vw"
-            className="cursor-zoom-in object-contain"
+            className="h-full w-full cursor-zoom-in object-contain"
             onClick={() => setAmpliada(true)}
           />
 
@@ -72,27 +77,28 @@ export default function GaleriaProducto({ imagenes, nombre }: Props) {
           )}
         </div>
 
-        <div className="mt-3 flex flex-wrap gap-3">
-          {imagenes.map((imagen, indice) => (
-            <button
-              key={imagen}
-              onClick={() => setImagenActiva(indice)}
-              className={`relative h-16 w-16 overflow-hidden rounded-lg border-2 ${
-                imagenActiva === indice
-                  ? "border-pink-600"
-                  : "border-gray-200"
-              }`}
-            >
-              <Image
-                src={imagen}
-                alt={`${nombre} miniatura ${indice + 1}`}
-                fill
-                sizes="64px"
-                className="object-cover"
-              />
-            </button>
-          ))}
-        </div>
+        {imagenes.length > 1 && (
+          <div className="mt-3 flex flex-wrap gap-3">
+            {imagenes.map((imagen, indice) => (
+              <button
+                key={`${imagen}-${indice}`}
+                onClick={() => setImagenActiva(indice)}
+                className={`relative h-16 w-16 overflow-hidden rounded-lg border-2 ${
+                  imagenActiva === indice
+                    ? "border-pink-600"
+                    : "border-gray-200"
+                }`}
+                aria-label={`Ver fotografía ${indice + 1}`}
+              >
+                <img
+                  src={imagen}
+                  alt={`${nombre} miniatura ${indice + 1}`}
+                  className="h-full w-full object-cover"
+                />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {ampliada && (
@@ -110,13 +116,11 @@ export default function GaleriaProducto({ imagenes, nombre }: Props) {
             ×
           </button>
 
-          <div className="relative h-[80vh] w-full max-w-5xl">
-            <Image
+          <div className="relative flex h-[80vh] w-full max-w-5xl items-center justify-center">
+            <img
               src={imagenes[imagenActiva]}
               alt={`${nombre} - fotografía ${imagenActiva + 1}`}
-              fill
-              sizes="100vw"
-              className="object-contain"
+              className="max-h-full max-w-full object-contain"
             />
           </div>
 
@@ -127,7 +131,7 @@ export default function GaleriaProducto({ imagenes, nombre }: Props) {
                   e.stopPropagation();
                   cambiarImagen(-1);
                 }}
-                className="absolute left-3 md:left-8 z-20 rounded-full bg-white/20 px-4 py-3 text-2xl text-white hover:bg-white/40"
+                className="absolute left-3 z-20 rounded-full bg-white/20 px-4 py-3 text-2xl text-white hover:bg-white/40 md:left-8"
                 aria-label="Fotografía anterior"
               >
                 ❮
@@ -138,7 +142,7 @@ export default function GaleriaProducto({ imagenes, nombre }: Props) {
                   e.stopPropagation();
                   cambiarImagen(1);
                 }}
-                className="absolute right-3 md:right-8 z-20 rounded-full bg-white/20 px-4 py-3 text-2xl text-white hover:bg-white/40"
+                className="absolute right-3 z-20 rounded-full bg-white/20 px-4 py-3 text-2xl text-white hover:bg-white/40 md:right-8"
                 aria-label="Fotografía siguiente"
               >
                 ❯
