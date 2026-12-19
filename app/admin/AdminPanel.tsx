@@ -63,6 +63,10 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
 
   // Fotografías seleccionadas para el producto
   const [fotografiasProducto, setFotografiasProducto] = useState<File[]>([]);
+
+  const inputFotografiasRef = useRef<HTMLInputElement>(null);
+ const [fotografiaPrincipalIndex, setFotografiaPrincipalIndex] = useState(0);
+ const [actualizandoPrincipalId, setActualizandoPrincipalId] = useState<string | null>(null);
   const vistasPreviasProducto = useMemo(
     () => fotografiasProducto.map((archivo) => URL.createObjectURL(archivo)),
     [fotografiasProducto],
@@ -184,39 +188,38 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
 
   // Seleccionar fotografías para un producto
   function seleccionarFotografiasProducto(archivos: FileList | null) {
-    setError("");
+  if (!archivos || archivos.length === 0) return;
 
-    if (!archivos || archivos.length === 0) {
-      setFotografiasProducto([]);
-      return;
-    }
+  setError("");
+  const seleccion = Array.from(archivos);
+  const tiposPermitidos = ["image/jpeg", "image/png", "image/webp"];
 
-    const seleccion = Array.from(archivos);
+  const archivoInvalido = seleccion.find(
+    (archivo) => !tiposPermitidos.includes(archivo.type),
+  );
 
-    const tiposPermitidos = ["image/jpeg", "image/png", "image/webp"];
-
-    const archivoInvalido = seleccion.find(
-      (archivo) => !tiposPermitidos.includes(archivo.type),
-    );
-
-    if (archivoInvalido) {
-      setFotografiasProducto([]);
-      setError("Solo se permiten fotografías JPG, PNG o WEBP.");
-      return;
-    }
-
-    const archivoGrande = seleccion.find(
-      (archivo) => archivo.size > 5 * 1024 * 1024,
-    );
-
-    if (archivoGrande) {
-      setFotografiasProducto([]);
-      setError("Cada fotografía debe pesar como máximo 5 MB.");
-      return;
-    }
-
-    setFotografiasProducto(seleccion);
+  if (archivoInvalido) {
+    setError("Solo se permiten fotografías JPG, PNG o WEBP.");
+    return;
   }
+
+  const archivoGrande = seleccion.find(
+    (archivo) => archivo.size > 5 * 1024 * 1024,
+  );
+
+  if (archivoGrande) {
+    setError("Cada fotografía debe pesar como máximo 5 MB.");
+    return;
+  }
+
+  setFotografiasProducto((actuales) => {
+    if (actuales.length === 0) {
+      setFotografiaPrincipalIndex(0);
+    }
+
+    return [...actuales, ...seleccion];
+  });
+}
 
   // Registrar un producto y subir automáticamente sus fotografías
   async function registrarProducto(e: FormEvent<HTMLFormElement>) {
@@ -296,8 +299,17 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
       let fotografiasSubidas = 0;
       const erroresFotografias: string[] = [];
 
-      for (let i = 0; i < fotografiasProducto.length; i++) {
-        const archivo = fotografiasProducto[i];
+      const indicesOrdenados = fotografiasProducto
+        .map((_, indice) => indice)
+        .sort((a, b) => {
+          if (a === fotografiaPrincipalIndex) return -1;
+          if (b === fotografiaPrincipalIndex) return 1;
+          return a - b;
+        });
+
+      for (let i = 0; i < indicesOrdenados.length; i++) {
+        const indiceOriginal = indicesOrdenados[i];
+        const archivo = fotografiasProducto[indiceOriginal];
 
         try {
           const extension = archivo.name.split(".").pop()?.toLowerCase();
@@ -350,7 +362,7 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
               imagen_url: imagenUrl,
               imagen_original_url: imagenUrl,
               es_principal: fotografiasSubidas === 0,
-              orden: fotografiasSubidas + 1,
+              orden: i + 1,
             })
             .select(
               "id, producto_id, imagen_url, imagen_original_url, es_principal, orden",
@@ -383,11 +395,12 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
         }
       }
 
-      // 3. Limpiar formulario
+     // 3. Limpiar formulario
       setNombreNuevo("");
       setDescripcionNueva("");
       setPrecioNuevo("");
       setFotografiasProducto([]);
+      setFotografiaPrincipalIndex(0);
 
       // 4. Informar el resultado
       if (erroresFotografias.length > 0) {
@@ -768,6 +781,72 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
     }
   }
 
+  // Cambiar la fotografía principal de un producto
+  async function marcarFotografiaPrincipal(imagen: ImagenProducto) {
+    setError("");
+    setMensaje("");
+
+    const principalAnterior = imagenes.find(
+      (actual) =>
+        actual.producto_id === imagen.producto_id && actual.es_principal,
+    );
+
+    if (principalAnterior?.id === imagen.id) return;
+
+    setActualizandoPrincipalId(imagen.id);
+
+    try {
+      const { error: errorDesmarcar } = await supabase
+        .from("producto_imagenes")
+        .update({ es_principal: false })
+        .eq("tienda_id", tiendaId)
+        .eq("producto_id", imagen.producto_id);
+
+      if (errorDesmarcar) {
+        setError(`No se pudo cambiar la fotografía principal: ${errorDesmarcar.message}`);
+        return;
+      }
+
+      const { error: errorMarcar } = await supabase
+        .from("producto_imagenes")
+        .update({ es_principal: true })
+        .eq("id", imagen.id)
+        .eq("tienda_id", tiendaId)
+        .eq("producto_id", imagen.producto_id);
+
+      if (errorMarcar) {
+        if (principalAnterior) {
+          await supabase
+            .from("producto_imagenes")
+            .update({ es_principal: true })
+            .eq("id", principalAnterior.id)
+            .eq("tienda_id", tiendaId)
+            .eq("producto_id", imagen.producto_id);
+        }
+
+        setError(`No se pudo establecer la nueva fotografía principal: ${errorMarcar.message}`);
+        return;
+      }
+
+      setImagenes((actuales) =>
+        actuales.map((actual) => {
+          if (actual.producto_id !== imagen.producto_id) return actual;
+
+          return {
+            ...actual,
+            es_principal: actual.id === imagen.id,
+          };
+        }),
+      );
+
+      setMensaje("Fotografía principal actualizada correctamente.");
+    } catch {
+      setError("Ocurrió un error inesperado al cambiar la fotografía principal.");
+    } finally {
+      setActualizandoPrincipalId(null);
+    }
+  }
+
   // Guardar fotografías originales y editadas desde nuestro editor
   async function guardarFotografiasPreparadas(fotografias: ImagenPreparada[]) {
     setError("");
@@ -1059,39 +1138,81 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
                       className="block w-full text-sm"
                     />
 
-                    {vistasPreviasProducto.length > 0 && (
-                      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-                        {vistasPreviasProducto.map((url, indice) => (
-                          <div
-                            key={`${url}-${indice}`}
-                            className="overflow-hidden rounded-xl border bg-gray-50"
-                          >
-                            <img
-                              src={url}
-                              alt={`Vista previa ${indice + 1}`}
-                              className="h-32 w-full object-cover"
-                            />
+                    <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+                      {vistasPreviasProducto.map((url, indice) => (
+                        <div
+                          key={`${url}-${indice}`}
+                          className="overflow-hidden rounded-xl border bg-gray-50"
+                        >
+                          <img
+                            src={url}
+                            alt={`Vista previa ${indice + 1}`}
+                            className="h-32 w-full object-cover"
+                          />
 
-                            <p className="truncate px-2 py-1 text-xs text-gray-600">
-                              {fotografiasProducto[indice]?.name}
+                          <p className="truncate px-2 py-1 text-xs text-gray-600">
+                            {fotografiasProducto[indice]?.name}
+                          </p>
+
+                          {fotografiaPrincipalIndex === indice ? (
+                            <p className="px-2 py-2 text-center text-xs font-bold text-pink-700">
+                              ★ Fotografía principal
                             </p>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setFotografiaPrincipalIndex(indice)}
+                              className="w-full px-2 py-2 text-xs font-medium text-pink-700 hover:bg-pink-50"
+                            >
+                              Elegir como principal
+                            </button>
+                          )}
 
-                    {fotografiasProducto.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nuevasFotografias = fotografiasProducto.filter(
+                                (_, i) => i !== indice,
+                              );
+
+                              setFotografiasProducto(nuevasFotografias);
+
+                              setFotografiaPrincipalIndex((actual) => {
+                                if (actual === indice) return Math.max(0, indice - 1);
+                                if (actual > indice) return actual - 1;
+                                return actual;
+                              });
+                            }}
+                            className="w-full border-t px-2 py-2 text-xs text-red-600 hover:bg-red-50"
+                          >
+                            Quitar fotografía
+                          </button>
+                        </div>
+                      ))}
+
                       <button
                         type="button"
-                        onClick={() => {
-                          setFotografiasProducto([]);
-                          setError("");
-                        }}
-                        className="mt-3 text-sm font-medium text-red-600 hover:underline"
+                        onClick={() => inputFotografiasRef.current?.click()}
+                        className="flex min-h-48 flex-col items-center justify-center rounded-xl border-2 border-dashed border-pink-300 bg-pink-50 p-4 text-pink-700 hover:bg-pink-100"
                       >
-                        Quitar todas las fotografías
+                        <span className="text-4xl">＋</span>
+                        <span className="mt-2 text-sm font-semibold">
+                          Agregar fotos
+                        </span>
                       </button>
-                    )}
+                    </div>
+
+                    <input
+                      ref={inputFotografiasRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      multiple
+                      onChange={(e) => {
+                        seleccionarFotografiasProducto(e.target.files);
+                        e.target.value = "";
+                      }}
+                      className="hidden"
+                    />  
                   </div>
 
                   <div className="grid gap-4 md:grid-cols-2">
@@ -1588,10 +1709,21 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
                               {nombreProducto(imagen.producto_id)}
                             </p>
 
-                            {imagen.es_principal && (
+                            {imagen.es_principal ? (
                               <span className="mt-2 inline-block rounded-full bg-pink-100 px-3 py-1 text-xs font-medium text-pink-800">
-                                Fotografía principal
+                                ★ Fotografía principal
                               </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => marcarFotografiaPrincipal(imagen)}
+                                disabled={actualizandoPrincipalId !== null}
+                                className="mt-2 block rounded-lg bg-pink-50 px-3 py-2 text-xs font-semibold text-pink-700 hover:bg-pink-100 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+                                {actualizandoPrincipalId === imagen.id
+                                  ? "Actualizando..."
+                                  : "Elegir como principal"}
+                              </button>
                             )}
 
                             {imagen.imagen_original_url && (

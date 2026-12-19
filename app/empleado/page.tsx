@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import BotonCerrarSesion from "@/app/components/BotonCerrarSesion";
 
+export const instant = false;
+
 export default async function EmpleadoPage() {
   const supabase = await createClient();
 
