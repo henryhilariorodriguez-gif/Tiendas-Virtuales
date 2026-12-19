@@ -41,6 +41,20 @@ type ImagenProducto = {
 
 export default function AdminPanel({ tiendaId }: AdminPanelProps) {
   const [seccion, setSeccion] = useState("Inicio");
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  useEffect(() => {
+    function cerrarConEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMenuAbierto(false);
+      }
+    }
+
+    window.addEventListener("keydown", cerrarConEscape);
+
+    return () => {
+      window.removeEventListener("keydown", cerrarConEscape);
+    };
+  }, []);
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
@@ -330,7 +344,12 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
           }
 
           // Ruta: tienda / producto / fotografía
-          const nombreArchivo = `${crypto.randomUUID()}.${extension}`;
+          const identificador =
+            typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+          const nombreArchivo = `${identificador}.${extension}`;
 
           const rutaArchivo = `${tiendaId}/${productoCreado.id}/${nombreArchivo}`;
 
@@ -1003,8 +1022,20 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
 
   return (
     <main className="flex min-h-screen bg-[#fffaf9] text-[#513b40]">
+      {menuAbierto && (
+        <button
+          type="button"
+          aria-label="Cerrar menú"
+          onClick={() => setMenuAbierto(false)}
+          className="fixed inset-0 z-40 bg-black/40"
+        />
+      )}
       {/* MENÚ LATERAL */}
-      <aside className="w-64 bg-white p-6 shadow-md">
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-[min(78vw,310px)] bg-white p-6 shadow-2xl transition-transform duration-300 ${
+          menuAbierto ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
         <h1 className="mb-10 text-xl font-bold text-pink-800">
           🌷 Florería Ángela
         </h1>
@@ -1021,6 +1052,7 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
                 setSeccion(opcion.nombre);
                 setError("");
                 setMensaje("");
+                setMenuAbierto(false);
               }}
               className={`w-full rounded-xl px-4 py-3 text-left font-medium transition ${
                 seccion === opcion.nombre
@@ -1045,8 +1077,29 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
       </aside>
 
       {/* CONTENIDO PRINCIPAL */}
-      <section className="flex-1 p-8">
+      <section className="min-h-screen w-full flex-1 p-4 sm:p-6 lg:p-8">
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={() => setMenuAbierto(true)}
+            aria-label="Abrir menú"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-pink-200 bg-white text-pink-800 shadow-sm transition hover:bg-pink-50"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={2}
+              stroke="currentColor"
+              className="h-6 w-6"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4 6h16M4 12h16M4 18h16"
+              />
+            </svg>
+          </button>
           <div>
             <h2 className="text-3xl font-bold">{seccion}</h2>
             <p className="mt-1 text-gray-500">
