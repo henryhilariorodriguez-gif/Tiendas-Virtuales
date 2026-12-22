@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Cropper from "react-easy-crop";
+import { convertirCanvasAWebP } from "../../lib/imagenes/convertirAWebP";
 
 type AreaRecorte = {
   x: number;
@@ -94,29 +95,9 @@ async function crearImagenRecortada(
     lienzoFinal.height
   );
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    lienzoFinal.toBlob(
-      (resultado) => {
-        if (resultado) {
-          resolve(resultado);
-        } else {
-          reject(new Error("No se pudo generar el archivo editado."));
-        }
-      },
-      "image/jpeg",
-      0.92
-    );
-  });
-
-  const nombreSinExtension = nombreOriginal.replace(/\.[^.]+$/, "");
-
-  return new File(
-    [blob],
-    `${nombreSinExtension}-editada.jpg`,
-    {
-      type: "image/jpeg",
-      lastModified: Date.now(),
-    }
+  return await convertirCanvasAWebP(
+    lienzoFinal,
+    `${nombreOriginal.replace(/\.[^.]+$/, "")}-editada`,
   );
 }
 

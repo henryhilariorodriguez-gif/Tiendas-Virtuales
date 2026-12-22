@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 import BotonCerrarSesion from "@/app/components/BotonCerrarSesion";
 import { createClient } from "@/lib/supabase/client";
 import EditorFotografias, { type ImagenPreparada } from "./EditorFotografias";
+import { convertirAWebP } from "@/lib/imagenes/convertirAWebP";
 
 type AdminPanelProps = {
   tiendaId: string;
@@ -108,9 +109,83 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
 
   const [supabase] = useState(() => createClient());
 
+  // Configuración de la tienda
+  const [configuracionCargada, setConfiguracionCargada] = useState(false);
+  const [guardandoConfiguracion, setGuardandoConfiguracion] = useState(false);
+
+  const [nombreNegocio, setNombreNegocio] = useState("");
+  const [descripcionNegocio, setDescripcionNegocio] = useState("");
+  const [esloganNegocio, setEsloganNegocio] = useState("");
+  const [whatsappNegocio, setWhatsappNegocio] = useState("");
+
+  const [tituloPortada, setTituloPortada] = useState("");
+  const [descripcionPortada, setDescripcionPortada] = useState("");
+
+
   const [modoFotografias, setModoFotografias] = useState<"directa" | "editor">(
     "directa",
   );
+
+
+  // Guardar configuración de la tienda
+  async function guardarConfiguracion(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+
+    if (guardandoConfiguracion) return;
+
+    setGuardandoConfiguracion(true);
+    setError("");
+    setMensaje("");
+
+    try {
+      // Leer la configuración actual para conservar otros apartados
+      const { data: existente, error: errorLectura } = await supabase
+        .from("configuracion_tienda")
+        .select("configuracion")
+        .eq("tienda_id", tiendaId)
+        .maybeSingle();
+
+      if (errorLectura) throw errorLectura;
+
+      const configuracionActual = existente?.configuracion ?? {};
+
+      const nuevaConfiguracion = {
+        ...configuracionActual,
+        identidad: {
+          ...(configuracionActual.identidad ?? {}),
+          nombre: nombreNegocio.trim(),
+          descripcion: descripcionNegocio.trim(),
+          eslogan: esloganNegocio.trim(),
+          whatsapp: whatsappNegocio.trim(),
+        },
+        portada: {
+          ...(configuracionActual.portada ?? {}),
+          titulo: tituloPortada.trim(),
+          descripcion: descripcionPortada.trim(),
+        },
+      };
+
+      const { error: errorGuardado } = await supabase
+        .from("configuracion_tienda")
+        .upsert(
+          {
+            tienda_id: tiendaId,
+            configuracion: nuevaConfiguracion,
+          },
+          { onConflict: "tienda_id" },
+        );
+
+      if (errorGuardado) throw errorGuardado;
+
+      setMensaje("La configuración se guardó correctamente.");
+    } catch (error) {
+      console.error("Error al guardar configuración:", error);
+      setError("No se pudo guardar la configuración. Inténtalo nuevamente.");
+    } finally {
+      setGuardandoConfiguracion(false);
+    }
+  }
+
 
   const opciones = [
     { nombre: "Inicio", icono: "🏠" },
@@ -119,6 +194,49 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
     { nombre: "Fotografías", icono: "🖼️" },
     { nombre: "Configuración", icono: "⚙️" },
   ];
+
+  // Cargar configuración de la tienda
+  useEffect(() => {
+    let cancelado = false;
+
+    async function cargarConfiguracion() {
+      setConfiguracionCargada(false);
+
+      const { data, error } = await supabase
+        .from("configuracion_tienda")
+        .select("configuracion")
+        .eq("tienda_id", tiendaId)
+        .maybeSingle();
+
+      if (cancelado) return;
+
+      if (error) {
+        setError("No se pudo cargar la configuración de la tienda.");
+        return;
+      }
+
+      const config = data?.configuracion ?? {};
+      const identidad = config.identidad ?? {};
+      const portada = config.portada ?? {};
+
+      setNombreNegocio(identidad.nombre ?? "");
+      setDescripcionNegocio(identidad.descripcion ?? "");
+      setEsloganNegocio(identidad.eslogan ?? "");
+      setWhatsappNegocio(identidad.whatsapp ?? "");
+
+      setTituloPortada(portada.titulo ?? "");
+      setDescripcionPortada(portada.descripcion ?? "");
+
+      setConfiguracionCargada(true);
+    }
+
+    cargarConfiguracion();
+
+    return () => {
+      cancelado = true;
+    };
+  }, [supabase, tiendaId]);
+
 
   // Cargar productos, categorías y fotografías
   useEffect(() => {
@@ -343,21 +461,24 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
             continue;
           }
 
-          // Ruta: tienda / producto / fotografía
+          // Convertir fotografía a WebP antes de subirla
+          const archivoWebP = await convertirAWebP(archivo);
+
+          // Ruta: tienda / producto / fotografía WebP
           const identificador =
             typeof crypto.randomUUID === "function"
               ? crypto.randomUUID()
               : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
-          const nombreArchivo = `${identificador}.${extension}`;
+          const nombreArchivo = `${identificador}.webp`;
 
           const rutaArchivo = `${tiendaId}/${productoCreado.id}/${nombreArchivo}`;
 
-          // Subir archivo al bucket
+          // Subir únicamente la versión WebP
           const { error: errorSubida } = await supabase.storage
             .from("productos")
-            .upload(rutaArchivo, archivo, {
-              contentType: archivo.type,
+            .upload(rutaArchivo, archivoWebP, {
+              contentType: "image/webp",
               upsert: false,
             });
 
@@ -379,7 +500,7 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
               tienda_id: tiendaId,
               producto_id: productoCreado.id,
               imagen_url: imagenUrl,
-              imagen_original_url: imagenUrl,
+              imagen_original_url: null,
               es_principal: fotografiasSubidas === 0,
               orden: i + 1,
             })
@@ -724,22 +845,18 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
     let rutaArchivo = "";
 
     try {
-      const extension =
-        archivoImagen.type === "image/jpeg"
-          ? "jpg"
-          : archivoImagen.type === "image/png"
-            ? "png"
-            : "webp";
+      // Convertir fotografía a WebP antes de subirla
+      const archivoWebP = await convertirAWebP(archivoImagen);
 
-      const nombreArchivo = `${crypto.randomUUID()}.${extension}`;
+      const nombreArchivo = `${crypto.randomUUID()}.webp`;
 
       rutaArchivo = `${tiendaId}/${productoImagenId}/${nombreArchivo}`;
 
       const { error: errorSubida } = await supabase.storage
         .from("productos")
-        .upload(rutaArchivo, archivoImagen, {
+        .upload(rutaArchivo, archivoWebP, {
           cacheControl: "3600",
-          contentType: archivoImagen.type,
+          contentType: "image/webp",
           upsert: false,
         });
 
@@ -898,101 +1015,74 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
 
     try {
       for (const fotografia of fotografias) {
-        const archivoOriginal = fotografia.original;
-        const archivoEditado = fotografia.editada;
+  // El editor ya entrega la fotografía convertida a WebP.
+  const archivoEditado = fotografia.editada;
 
-        const extensiones: Record<string, string> = {
-          "image/jpeg": "jpg",
-          "image/png": "png",
-          "image/webp": "webp",
-        };
+  if (archivoEditado.type !== "image/webp") {
+    throw new Error(
+      "Una fotografía no está en formato WebP. No se pudo guardar.",
+    );
+  }
 
-        if (
-          !extensiones[archivoOriginal.type] ||
-          archivoEditado.type !== "image/jpeg"
-        ) {
-          throw new Error("Una fotografía tiene un formato no permitido.");
-        }
+  const identificador = crypto.randomUUID();
 
-        const identificador = crypto.randomUUID();
+  const rutaEditada = `${tiendaId}/${productoImagenId}/${identificador}-editada.webp`;
 
-        const rutaOriginal = `${tiendaId}/${productoImagenId}/${identificador}-original.${extensiones[archivoOriginal.type]}`;
+  // Subir únicamente la fotografía WebP.
+  const { error: errorEditada } = await supabase.storage
+    .from("productos")
+    .upload(rutaEditada, archivoEditado, {
+      cacheControl: "3600",
+      contentType: "image/webp",
+      upsert: false,
+    });
 
-        const rutaEditada = `${tiendaId}/${productoImagenId}/${identificador}-editada.jpg`;
+  if (errorEditada) {
+    throw new Error(
+      `No se pudo guardar la fotografía: ${errorEditada.message}`,
+    );
+  }
 
-        const { error: errorOriginal } = await supabase.storage
-          .from("productos")
-          .upload(rutaOriginal, archivoOriginal, {
-            cacheControl: "3600",
-            contentType: archivoOriginal.type,
-            upsert: false,
-          });
+  const { data: urlEditada } = supabase.storage
+    .from("productos")
+    .getPublicUrl(rutaEditada);
 
-        if (errorOriginal) {
-          throw new Error(
-            `No se pudo guardar el original: ${errorOriginal.message}`,
-          );
-        }
+  // Registrar únicamente la URL WebP.
+  const { data, error: errorRegistro } = await supabase
+    .from("producto_imagenes")
+    .insert({
+      tienda_id: tiendaId,
+      producto_id: productoImagenId,
+      imagen_url: urlEditada.publicUrl,
+      imagen_original_url: null,
+      es_principal: cantidadGuardada === 0,
+      orden: cantidadGuardada + 1,
+    })
+    .select(
+      "id, producto_id, imagen_url, imagen_original_url, es_principal, orden",
+    )
+    .single();
 
-        const { error: errorEditada } = await supabase.storage
-          .from("productos")
-          .upload(rutaEditada, archivoEditado, {
-            cacheControl: "3600",
-            contentType: "image/jpeg",
-            upsert: false,
-          });
+  if (errorRegistro || !data) {
+    await supabase.storage
+      .from("productos")
+      .remove([rutaEditada]);
 
-        if (errorEditada) {
-          await supabase.storage.from("productos").remove([rutaOriginal]);
+    throw new Error(
+      `No se pudo registrar la fotografía: ${
+        errorRegistro?.message ?? "No se recibieron datos."
+      }`,
+    );
+  }
 
-          throw new Error(
-            `No se pudo guardar la versión editada: ${errorEditada.message}`,
-          );
-        }
+    setImagenes((actuales) => [...actuales, data as ImagenProducto]);
 
-        const { data: urlOriginal } = supabase.storage
-          .from("productos")
-          .getPublicUrl(rutaOriginal);
+  cantidadGuardada++;
+}
 
-        const { data: urlEditada } = supabase.storage
-          .from("productos")
-          .getPublicUrl(rutaEditada);
-
-        const { data, error: errorRegistro } = await supabase
-          .from("producto_imagenes")
-          .insert({
-            tienda_id: tiendaId,
-            producto_id: productoImagenId,
-            imagen_url: urlEditada.publicUrl,
-            imagen_original_url: urlOriginal.publicUrl,
-            es_principal: cantidadGuardada === 0,
-            orden: cantidadGuardada + 1,
-          })
-          .select(
-            "id, producto_id, imagen_url, imagen_original_url, es_principal, orden",
-          )
-          .single();
-
-        if (errorRegistro || !data) {
-          await supabase.storage
-            .from("productos")
-            .remove([rutaOriginal, rutaEditada]);
-
-          throw new Error(
-            `No se pudo registrar la fotografía: ${
-              errorRegistro?.message ?? "No se recibieron datos."
-            }`,
-          );
-        }
-
-        setImagenes((actuales) => [...actuales, data as ImagenProducto]);
-
-        cantidadGuardada++;
-      }
-
-      setMensaje(
-        `¡Se guardaron correctamente ${fotografias.length} fotografía(s), conservando sus originales!`,
-      );
+setMensaje(
+  `¡Se guardaron correctamente ${fotografias.length} fotografía(s) en formato WebP!`,
+);
     } catch (errorDesconocido) {
       setError(
         errorDesconocido instanceof Error
@@ -1663,6 +1753,12 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
                             Selecciona una fotografía desde tu computadora o
                             celular. No necesitas utilizar el editor.
                           </p>
+                          {mensaje && (
+                            <div className="mt-5 rounded-xl border border-green-200 bg-green-50 p-4 text-green-800">
+                              <p className="font-semibold">✓ ¡Configuración actualizada!</p>
+                              <p className="mt-1 text-sm">{mensaje}</p>
+                            </div>
+                          )}
 
                           <form
                             onSubmit={subirFotografia}
@@ -1798,18 +1894,137 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
               </div>
             )}
 
+            
             {/* CONFIGURACIÓN */}
             {seccion === "Configuración" && (
-              <div className="rounded-2xl bg-white p-8 shadow-sm">
-                <h3 className="text-xl font-semibold">
-                  Administración de configuración
+              <div className="rounded-2xl bg-white p-5 shadow-sm sm:p-8">
+                <h3 className="text-xl font-semibold text-gray-800">
+                  Configuración de tu negocio
                 </h3>
 
-                <p className="mt-3 text-gray-500">
-                  Aquí construiremos las herramientas de esta sección.
+                <p className="mt-2 text-sm text-gray-500">
+                  Personaliza la identidad y los textos principales de tu tienda.
                 </p>
+                {mensaje && (
+                  <div className="mt-5 rounded-xl border border-green-200 bg-green-50 p-4 text-green-800">
+                    <p className="font-semibold">✓ ¡Configuración actualizada!</p>
+                    <p className="mt-1 text-sm">{mensaje}</p>
+                  </div>
+                )}
+
+                {!configuracionCargada ? (
+                  <p className="mt-6 text-sm text-gray-500">
+                    Cargando configuración...
+                  </p>
+                ) : (
+                  <form
+                    onSubmit={guardarConfiguracion}
+                    className="mt-6 space-y-6"
+                  >
+                    <div className="space-y-4">
+                      <h4 className="font-semibold text-gray-800">
+                        Identidad del negocio
+                      </h4>
+
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                          Nombre del negocio
+                        </label>
+                        <input
+                          value={nombreNegocio}
+                          onChange={(e) => setNombreNegocio(e.target.value)}
+                          required
+                          className="w-full rounded-xl border border-gray-300 bg-white p-3 text-gray-800"
+                          placeholder="Ej. Florería Ángela"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                          Descripción del negocio
+                        </label>
+                        <textarea
+                          value={descripcionNegocio}
+                          onChange={(e) => setDescripcionNegocio(e.target.value)}
+                          rows={3}
+                          className="w-full rounded-xl border border-gray-300 bg-white p-3 text-gray-800"
+                          placeholder="Cuéntales a tus clientes sobre tu negocio..."
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                          Eslogan
+                        </label>
+                        <input
+                          value={esloganNegocio}
+                          onChange={(e) => setEsloganNegocio(e.target.value)}
+                          className="w-full rounded-xl border border-gray-300 bg-white p-3 text-gray-800"
+                          placeholder="Ej. Detalles que florecen"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-sm font-medium text-gray-700">
+                          WhatsApp (con código de país)
+                        </label>
+                        <input
+                          value={whatsappNegocio}
+                          onChange={(e) => setWhatsappNegocio(e.target.value)}
+                          type="tel"
+                          className="w-full rounded-xl border border-gray-300 bg-white p-3 text-gray-800"
+                          placeholder="51997013430"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="border-t border-gray-100 pt-5">
+                      <h4 className="font-semibold text-gray-800">
+                        Portada de tu tienda
+                      </h4>
+
+                      <div className="mt-4 space-y-4">
+                        <div>
+                          <label className="mb-1 block text-sm font-medium text-gray-700">
+                            Título principal
+                          </label>
+                          <input
+                            value={tituloPortada}
+                            onChange={(e) => setTituloPortada(e.target.value)}
+                            className="w-full rounded-xl border border-gray-300 bg-white p-3 text-gray-800"
+                            placeholder="Ej. Flores que expresan sentimientos"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-sm font-medium text-gray-700">
+                            Descripción de portada
+                          </label>
+                          <textarea
+                            value={descripcionPortada}
+                            onChange={(e) => setDescripcionPortada(e.target.value)}
+                            rows={3}
+                            className="w-full rounded-xl border border-gray-300 bg-white p-3 text-gray-800"
+                            placeholder="Texto que aparecerá en la portada..."
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={guardandoConfiguracion}
+                      className="rounded-xl bg-pink-600 px-6 py-3 font-semibold text-white transition hover:bg-pink-700 disabled:opacity-50"
+                    >
+                      {guardandoConfiguracion
+                        ? "Guardando..."
+                        : "Guardar configuración"}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
+
           </>
         )}
       </section>
