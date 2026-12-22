@@ -6,14 +6,19 @@ import Image from "next/image";
 import Link from "next/link";
 import { productos } from "./productos";
 import Menu from "./components/Menu";
+import { useCarrito } from "./context/CarritoProvider";
 
 const WHATSAPP = "51997013430";
 
 export default function Home() {
+  const { agregarProducto } = useCarrito();
   const [productoSeleccionado, setProductoSeleccionado] =
     useState<(typeof productos)[number] | null>(null);
 
   const [indiceDestacado, setIndiceDestacado] = useState(0);
+
+  const [imagenAmpliada, setImagenAmpliada] =
+    useState<(typeof productos)[number] | null>(null);
 
   const productoDestacado = productos[indiceDestacado];
 
@@ -211,7 +216,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => setProductoSeleccionado(producto)}
-                    className="group relative block h-64 w-full cursor-zoom-in"
+                    className="group relative block h-80 w-full cursor-zoom-in sm:h-96"
                     aria-label={`Ampliar imagen de ${producto.nombre}`}
                   >
                     <Image
@@ -241,6 +246,20 @@ export default function Home() {
                       S/ {producto.precio.toFixed(2)}
                     </p>
 
+                    <button
+                      type="button"
+                      onClick={() =>
+                        agregarProducto({
+                          productoId: producto.id,
+                          nombre: producto.nombre,
+                          precio: producto.precio,
+                          imagen: producto.imagen,
+                        })
+                      }
+                      className="mt-5 block w-full rounded-full border border-[#A4B5A0] px-4 py-3 text-center text-sm font-semibold text-[#405C46] transition hover:bg-[#E8C9CF]/30"
+                    >
+                      Agregar al carrito
+                    </button>
                     <a
                       href={`https://wa.me/${WHATSAPP}?text=${mensaje}`}
                       target="_blank"
@@ -330,7 +349,7 @@ export default function Home() {
           onClick={() => setProductoSeleccionado(null)}
         >
           <div
-            className="relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-[#F9F5EF] shadow-2xl"
+            className="relative max-h-[92vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-[#F9F5EF] shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
 
@@ -343,10 +362,10 @@ export default function Home() {
               ×
             </button>
 
-            <div className="grid grid-cols-1 md:grid-cols-2">
+            <div className="grid grid-cols-1 md:grid-cols-[1.25fr_0.75fr]">
 
               {/* FOTOGRAFÍA */}
-              <div className="relative min-h-[320px] bg-white md:min-h-[520px]">
+              <div className="relative h-[55vh] min-h-[380px] max-h-[760px] bg-white md:h-[78vh]">
                 <Image
                   src={productoSeleccionado.imagen}
                   alt={productoSeleccionado.nombre}
@@ -391,6 +410,21 @@ export default function Home() {
                   </p>
                 </div>
 
+                <button
+                  type="button"
+                  onClick={() => {
+                    agregarProducto({
+                      productoId: productoSeleccionado.id,
+                      nombre: productoSeleccionado.nombre,
+                      precio: productoSeleccionado.precio,
+                      imagen: productoSeleccionado.imagen,
+                    });
+                    setProductoSeleccionado(null);
+                  }}
+                  className="mt-7 block w-full rounded-full bg-[#A77E86] px-6 py-4 text-center font-semibold text-white transition hover:bg-[#916B73]"
+                >
+                  Agregar al carrito
+                </button>
                 <a
                   href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(
                     `Hola, Florería Ángela. Me interesa ${productoSeleccionado.nombre} de S/ ${productoSeleccionado.precio}. ¿Podrían brindarme información?`

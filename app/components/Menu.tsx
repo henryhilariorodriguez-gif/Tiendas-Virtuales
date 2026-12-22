@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useCarrito } from "../context/CarritoProvider";
 
 const WHATSAPP = "51997013430";
 
@@ -97,11 +98,13 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
     case "shopping":
       return (
         <svg {...common}>
-          <path d="M5 8h14l1 12H4L5 8Z" />
-          <path d="M9 9V6a3 3 0 0 1 6 0v3" />
+          <path d="M2.5 3h2l2.4 12.2a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 1.9-1.5L22 8H6" />
+          <path d="M8 11h12M9 14h10" />
+          <circle cx="9" cy="20" r="1.5" />
+          <circle cx="19" cy="20" r="1.5" />
         </svg>
       );
-    case "sparkles":
+case "sparkles":
       return (
         <svg {...common}>
           <path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z" />
@@ -114,6 +117,7 @@ function Icon({ name, size = 22 }: { name: IconName; size?: number }) {
 export default function Menu() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
+  const { cantidadTotal } = useCarrito();
 
   const cerrarMenu = () => {
     setMenuAbierto(false);
@@ -174,6 +178,19 @@ export default function Menu() {
           </Link>
 
           <div className="flex-1" />
+
+          <Link
+            href="/carrito"
+            aria-label={`Mi carrito: ${cantidadTotal} productos`}
+            className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#405C46] transition hover:bg-[#EDE8DF]"
+          >
+            <Icon name="shopping" size={23} />
+            {cantidadTotal > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#A66B79] px-1 text-[10px] font-bold text-white">
+                {cantidadTotal > 99 ? "99+" : cantidadTotal}
+              </span>
+            )}
+          </Link>
 
           <a
             href={`https://wa.me/${WHATSAPP}`}
