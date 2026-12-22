@@ -1,35 +1,158 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { productos } from "./productos";
 import Menu from "./components/Menu";
 import { useCarrito } from "./context/CarritoProvider";
+import { createClient } from "@/lib/supabase/client";
+import { TIENDA_ID } from "@/lib/tienda";
 
 const WHATSAPP = "51997013430";
 
+type ProductoDB = {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  precio: number;
+};
+
+type ImagenDB = {
+  producto_id: string;
+  imagen_url: string;
+  es_principal: boolean;
+  orden: number;
+};
+
+type ProductoInicio = {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  precio: number;
+  imagen: string;
+};
+
 export default function Home() {
   const { agregarProducto } = useCarrito();
+
+  const [productos, setProductos] = useState<ProductoInicio[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState("");
+
   const [productoSeleccionado, setProductoSeleccionado] =
-    useState<(typeof productos)[number] | null>(null);
+    useState<ProductoInicio | null>(null);
 
   const [indiceDestacado, setIndiceDestacado] = useState(0);
 
-  const [imagenAmpliada, setImagenAmpliada] =
-    useState<(typeof productos)[number] | null>(null);
-
-  const productoDestacado = productos[indiceDestacado];
-
-  // Cambio automático del arreglo destacado
+  // CARGAR PRODUCTOS DESDE SUPABASE
   useEffect(() => {
+    let cancelado = false;
+
+    const cargarProductos = async () => {
+      setCargando(true);
+      setError("");
+
+      try {
+        const supabase = createClient();
+
+        const [resultadoProductos, resultadoImagenes] =
+          await Promise.all([
+            supabase
+              .from("productos")
+              .select("id, nombre, descripcion, precio")
+              .eq("tienda_id", TIENDA_ID)
+              .eq("activo", true)
+              .order("orden", { ascending: true }),
+
+            supabase
+              .from("producto_imagenes")
+              .select(
+                "producto_id, imagen_url, es_principal, orden"
+              )
+              .eq("tienda_id", TIENDA_ID)
+              .order("es_principal", { ascending: false })
+              .order("orden", { ascending: true }),
+          ]);
+
+        if (resultadoProductos.error || resultadoImagenes.error) {
+          console.error(
+            "Error al cargar productos:",
+            resultadoProductos.error,
+            resultadoImagenes.error
+          );
+
+          throw new Error("No se pudieron cargar los productos.");
+        }
+
+        const listaProductos =
+          (resultadoProductos.data ?? []) as ProductoDB[];
+
+        const listaImagenes =
+          (resultadoImagenes.data ?? []) as ImagenDB[];
+
+        const imagenesPorProducto = new Map<string, string>();
+
+        listaImagenes.forEach((imagen) => {
+          if (!imagen.imagen_url) return;
+
+          if (!imagenesPorProducto.has(imagen.producto_id)) {
+            imagenesPorProducto.set(
+              imagen.producto_id,
+              imagen.imagen_url
+            );
+          }
+        });
+
+        const productosPreparados: ProductoInicio[] =
+          listaProductos.map((producto) => ({
+            id: producto.id,
+            nombre: producto.nombre,
+            descripcion: producto.descripcion ?? "",
+            precio: Number(producto.precio),
+            imagen:
+              imagenesPorProducto.get(producto.id) ?? "",
+          }));
+
+        if (!cancelado) {
+          setProductos(productosPreparados);
+          setIndiceDestacado(0);
+        }
+      } catch (error) {
+        console.error(error);
+
+        if (!cancelado) {
+          setError(
+            "No pudimos cargar nuestros productos. Intenta nuevamente."
+          );
+        }
+      } finally {
+        if (!cancelado) {
+          setCargando(false);
+        }
+      }
+    };
+
+    cargarProductos();
+
+    return () => {
+      cancelado = true;
+    };
+  }, []);
+
+  const productoDestacado = productos[indiceDestacado] ?? null;
+
+  // CARRUSEL AUTOMÁTICO
+  useEffect(() => {
+    if (productos.length <= 1) return;
+
     const intervalo = window.setInterval(() => {
-      setIndiceDestacado((actual) => (actual + 1) % productos.length);
+      setIndiceDestacado((actual) =>
+        (actual + 1) % productos.length
+      );
     }, 5000);
 
     return () => window.clearInterval(intervalo);
-  }, []);
+  }, [productos.length]);
 
   const anterior = () => {
     setIndiceDestacado((actual) =>
@@ -38,19 +161,25 @@ export default function Home() {
   };
 
   const siguiente = () => {
-    setIndiceDestacado((actual) => (actual + 1) % productos.length);
+    setIndiceDestacado((actual) =>
+      (actual + 1) % productos.length
+    );
   };
+
+  const mensajeWhatsApp = (producto: ProductoInicio) =>
+    encodeURIComponent(
+      `Hola, Florería Ángela. Me interesa ${producto.nombre} de S/ ${producto.precio.toFixed(2)}. ¿Podrían brindarme información?`
+    );
 
   return (
     <main className="min-h-screen bg-[#F9F5EF] text-[#55464A]">
 
       <Menu />
 
-      {/* PORTADA DINÁMICA */}
+      {/* PORTADA */}
       <section className="relative overflow-hidden px-6 py-16 md:py-24">
         <div className="mx-auto grid max-w-7xl items-center gap-12 md:grid-cols-2">
 
-          {/* TEXTO */}
           <div className="order-2 text-center md:order-1 md:text-left">
 
             <p className="mb-5 text-sm font-semibold uppercase tracking-[4px] text-[#8A9C83]">
@@ -92,88 +221,103 @@ export default function Home() {
 
           </div>
 
-          {/* CARRUSEL DE FOTOGRAFÍAS */}
+          {/* CARRUSEL */}
           <div className="order-1 md:order-2">
 
             <div className="relative mx-auto max-w-xl">
 
-              <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-white shadow-xl ring-1 ring-[#E8C9CF]/50">
+              <div className="relative flex aspect-[4/5] items-center justify-center overflow-hidden rounded-[2rem] bg-white shadow-xl ring-1 ring-[#E8C9CF]/50">
 
-                <Image
-                  key={productoDestacado.id}
-                  src={productoDestacado.imagen}
-                  alt={productoDestacado.nombre}
-                  fill
-                  priority
-                  className="object-cover transition-opacity duration-700"
-                  sizes="(max-width: 768px) 100vw, 50vw"
-                />
+                {productoDestacado?.imagen ? (
+                  <Image
+                    key={productoDestacado.id}
+                    src={productoDestacado.imagen}
+                    alt={productoDestacado.nombre}
+                    fill
+                    priority
+                    className="object-cover transition-opacity duration-700"
+                    sizes="(max-width: 768px) 100vw, 50vw"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-center text-[#796B6D]">
+                    {cargando
+                      ? "Cargando nuestros arreglos..."
+                      : "Próximamente nuevas fotografías"}
+                  </div>
+                )}
 
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#26382A]/80 via-[#26382A]/20 to-transparent p-8 pt-24 text-white">
+                {productoDestacado && (
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#26382A]/80 via-[#26382A]/20 to-transparent p-8 pt-24 text-white">
 
-                  <p className="text-sm uppercase tracking-[3px] text-[#F1DDE0]">
-                    Nuestra selección
-                  </p>
+                    <p className="text-sm uppercase tracking-[3px] text-[#F1DDE0]">
+                      Nuestra selección
+                    </p>
 
-                  <h2 className="mt-2 font-serif text-3xl">
-                    {productoDestacado.nombre}
-                  </h2>
+                    <h2 className="mt-2 font-serif text-3xl">
+                      {productoDestacado.nombre}
+                    </h2>
 
-                  <p className="mt-2 text-lg">
-                    S/ {productoDestacado.precio.toFixed(2)}
-                  </p>
+                    <p className="mt-2 text-lg">
+                      S/ {productoDestacado.precio.toFixed(2)}
+                    </p>
 
-                  <button
-                    type="button"
-                    onClick={() => setProductoSeleccionado(productoDestacado)}
-                    className="mt-5 rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#405C46] transition hover:bg-[#F9F5EF]"
-                  >
-                    Descubrir arreglo
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProductoSeleccionado(productoDestacado)
+                      }
+                      className="mt-5 rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#405C46] transition hover:bg-[#F9F5EF]"
+                    >
+                      Descubrir arreglo
+                    </button>
 
-                </div>
+                  </div>
+                )}
 
               </div>
 
-              {/* FLECHA ANTERIOR */}
-              <button
-                type="button"
-                onClick={anterior}
-                aria-label="Fotografía anterior"
-                className="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-2xl text-[#405C46] shadow-lg transition hover:bg-white"
-              >
-                ‹
-              </button>
+              {productos.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={anterior}
+                    aria-label="Fotografía anterior"
+                    className="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-2xl text-[#405C46] shadow-lg transition hover:bg-white"
+                  >
+                    ‹
+                  </button>
 
-              {/* FLECHA SIGUIENTE */}
-              <button
-                type="button"
-                onClick={siguiente}
-                aria-label="Fotografía siguiente"
-                className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-2xl text-[#405C46] shadow-lg transition hover:bg-white"
-              >
-                ›
-              </button>
+                  <button
+                    type="button"
+                    onClick={siguiente}
+                    aria-label="Fotografía siguiente"
+                    className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-2xl text-[#405C46] shadow-lg transition hover:bg-white"
+                  >
+                    ›
+                  </button>
+                </>
+              )}
 
             </div>
 
-            {/* INDICADORES */}
-            <div className="mt-6 flex justify-center gap-3">
-              {productos.map((producto, indice) => (
-                <button
-                  key={producto.id}
-                  type="button"
-                  onClick={() => setIndiceDestacado(indice)}
-                  aria-label={`Mostrar ${producto.nombre}`}
-                  aria-current={indice === indiceDestacado}
-                  className={`h-2.5 rounded-full transition-all ${
-                    indice === indiceDestacado
-                      ? "w-9 bg-[#405C46]"
-                      : "w-2.5 bg-[#C9B9B6] hover:bg-[#A4B5A0]"
-                  }`}
-                />
-              ))}
-            </div>
+            {productos.length > 1 && (
+              <div className="mt-6 flex justify-center gap-3">
+                {productos.map((producto, indice) => (
+                  <button
+                    key={producto.id}
+                    type="button"
+                    onClick={() => setIndiceDestacado(indice)}
+                    aria-label={`Mostrar ${producto.nombre}`}
+                    aria-current={indice === indiceDestacado}
+                    className={`h-2.5 rounded-full transition-all ${
+                      indice === indiceDestacado
+                        ? "w-9 bg-[#405C46]"
+                        : "w-2.5 bg-[#C9B9B6] hover:bg-[#A4B5A0]"
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
 
           </div>
 
@@ -186,6 +330,7 @@ export default function Home() {
         <div className="mx-auto max-w-7xl">
 
           <div className="mb-14 text-center">
+
             <p className="text-sm font-semibold uppercase tracking-[3px] text-[#8A9C83]">
               Nuestros productos
             </p>
@@ -198,16 +343,36 @@ export default function Home() {
               Descubre nuestros arreglos y encuentra ese regalo
               especial para alguien importante.
             </p>
+
           </div>
 
-          <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          {cargando && (
+            <p className="py-12 text-center text-[#796B6D]">
+              Cargando nuestros productos...
+            </p>
+          )}
 
-            {productos.map((producto) => {
-              const mensaje = encodeURIComponent(
-                `Hola, Florería Ángela. Me interesa ${producto.nombre} de S/ ${producto.precio}. ¿Podrían brindarme información?`
-              );
+          {error && (
+            <p className="rounded-xl bg-red-50 p-5 text-center text-red-700">
+              {error}
+            </p>
+          )}
 
-              return (
+          {!cargando && !error && productos.length === 0 && (
+            <div className="rounded-2xl bg-[#F9F5EF] p-10 text-center">
+              <p className="font-serif text-2xl text-[#405C46]">
+                Estamos preparando algo especial.
+              </p>
+              <p className="mt-3 text-[#796B6D]">
+                Próximamente encontrarás nuestros arreglos florales.
+              </p>
+            </div>
+          )}
+
+          {!cargando && !error && productos.length > 0 && (
+            <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
+
+              {productos.map((producto) => (
                 <article
                   key={producto.id}
                   className="group overflow-hidden rounded-2xl border border-[#E9E1D8] bg-[#F9F5EF] shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-lg"
@@ -216,16 +381,22 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => setProductoSeleccionado(producto)}
-                    className="group relative block h-80 w-full cursor-zoom-in sm:h-96"
-                    aria-label={`Ampliar imagen de ${producto.nombre}`}
+                    className="group relative flex h-80 w-full items-center justify-center bg-white sm:h-96"
+                    aria-label={`Ver detalles de ${producto.nombre}`}
                   >
-                    <Image
-                      src={producto.imagen}
-                      alt={producto.nombre}
-                      fill
-                      className="object-cover transition-transform duration-500 group-hover:scale-105"
-                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
-                    />
+                    {producto.imagen ? (
+                      <Image
+                        src={producto.imagen}
+                        alt={producto.nombre}
+                        fill
+                        className="object-contain transition-transform duration-500 group-hover:scale-105"
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                      />
+                    ) : (
+                      <span className="text-sm text-[#796B6D]">
+                        Fotografía próximamente
+                      </span>
+                    )}
 
                     <span className="absolute bottom-3 right-3 rounded-full bg-white/90 px-4 py-2 text-xs font-medium text-[#405C46] shadow">
                       Ver detalles
@@ -260,8 +431,9 @@ export default function Home() {
                     >
                       Agregar al carrito
                     </button>
+
                     <a
-                      href={`https://wa.me/${WHATSAPP}?text=${mensaje}`}
+                      href={`https://wa.me/${WHATSAPP}?text=${mensajeWhatsApp(producto)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-5 block rounded-full bg-[#405C46] px-4 py-3 text-center text-sm font-medium text-white transition hover:bg-[#314936]"
@@ -271,10 +443,10 @@ export default function Home() {
 
                   </div>
                 </article>
-              );
-            })}
+              ))}
 
-          </div>
+            </div>
+          )}
 
           <div className="mt-12 text-center">
             <Link
@@ -342,7 +514,7 @@ export default function Home() {
 
       </footer>
 
-      {/* VENTANA DE DETALLE DEL PRODUCTO */}
+      {/* VENTANA DE DETALLE */}
       {productoSeleccionado && (
         <div
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
@@ -365,14 +537,22 @@ export default function Home() {
             <div className="grid grid-cols-1 md:grid-cols-[1.25fr_0.75fr]">
 
               {/* FOTOGRAFÍA */}
-              <div className="relative h-[55vh] min-h-[380px] max-h-[760px] bg-white md:h-[78vh]">
-                <Image
-                  src={productoSeleccionado.imagen}
-                  alt={productoSeleccionado.nombre}
-                  fill
-                  className="object-contain p-3"
-                  sizes="(max-width: 768px) 100vw, 50vw"
-                />
+              <div className="relative flex h-[55vh] min-h-[380px] max-h-[760px] items-center justify-center bg-white md:h-[78vh]">
+
+                {productoSeleccionado.imagen ? (
+                  <Image
+                    src={productoSeleccionado.imagen}
+                    alt={productoSeleccionado.nombre}
+                    fill
+                    className="object-contain p-3"
+                    sizes="(max-width: 768px) 100vw, 50vw"
+                  />
+                ) : (
+                  <p className="text-[#796B6D]">
+                    Fotografía próximamente
+                  </p>
+                )}
+
               </div>
 
               {/* INFORMACIÓN */}
@@ -419,16 +599,16 @@ export default function Home() {
                       precio: productoSeleccionado.precio,
                       imagen: productoSeleccionado.imagen,
                     });
+
                     setProductoSeleccionado(null);
                   }}
                   className="mt-7 block w-full rounded-full bg-[#A77E86] px-6 py-4 text-center font-semibold text-white transition hover:bg-[#916B73]"
                 >
                   Agregar al carrito
                 </button>
+
                 <a
-                  href={`https://wa.me/${WHATSAPP}?text=${encodeURIComponent(
-                    `Hola, Florería Ángela. Me interesa ${productoSeleccionado.nombre} de S/ ${productoSeleccionado.precio}. ¿Podrían brindarme información?`
-                  )}`}
+                  href={`https://wa.me/${WHATSAPP}?text=${mensajeWhatsApp(productoSeleccionado)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-7 block rounded-full bg-[#405C46] px-6 py-4 text-center font-semibold text-white transition hover:bg-[#314936]"

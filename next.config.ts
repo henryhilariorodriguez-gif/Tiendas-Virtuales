@@ -1,9 +1,17 @@
-
-import type { NextConfig } from "next";
+﻿import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
   allowedDevOrigins: ["192.168.0.101"],
+  images: {
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "jnlffukxcefpbbzjfztj.supabase.co",
+        pathname: "/storage/v1/object/public/**",
+      },
+    ],
+  },
   experimental: {
     agentFeedback: true,
   },
