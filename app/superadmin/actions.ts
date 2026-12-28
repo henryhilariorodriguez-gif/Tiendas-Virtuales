@@ -4,6 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+function obtenerDestinoInvitacion() {
+  const origen = (
+    process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000"
+  ).replace(/\/$/, "");
+
+  return `${origen}/auth/confirm?next=/configurar-acceso`;
+}
 
 async function verificarPropietario() {
   const supabase = await createClient();
@@ -139,6 +146,7 @@ export async function crearTienda(formData: FormData) {
   // Invitar al administrador por correo.
   const { data: invitacion, error: invitacionError } =
     await admin.auth.admin.inviteUserByEmail(email, {
+      redirectTo: obtenerDestinoInvitacion(),
       data: {
         nombre_completo: nombreAdministrador,
         rol: "administrador_tienda",
@@ -280,7 +288,8 @@ export async function recuperarAdministradorTienda(formData: FormData) {
   if (!usuarioAuth) {
     const { data: invitacion, error: invitacionError } =
       await admin.auth.admin.inviteUserByEmail(email, {
-        data: {
+      redirectTo: obtenerDestinoInvitacion(),
+      data: {
           nombre_completo: nombreAdministrador,
           rol: "administrador_tienda",
           tienda_id: tiendaId,
@@ -341,3 +350,4 @@ export async function recuperarAdministradorTienda(formData: FormData) {
 
   redirect("/superadmin?resultado=administrador_recuperado");
 }
+
