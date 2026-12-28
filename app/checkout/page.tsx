@@ -19,7 +19,15 @@ type DatosEntrega = {
 };
 
 export default function CheckoutPage() {
-  const { articulos, cantidadTotal, subtotal } = useCarrito();
+  const {
+    articulos,
+    cantidadTotal,
+    subtotal,
+    vaciarCarrito,
+  } = useCarrito();
+
+  const [procesando, setProcesando] = useState(false);
+  const [claveIdempotencia, setClaveIdempotencia] = useState<string | null>(null);
 
   const [datos, setDatos] = useState<DatosEntrega>({
     nombre: "",
@@ -40,56 +48,218 @@ export default function CheckoutPage() {
     setDatos((actual) => ({ ...actual, [campo]: valor }));
   };
 
-  const confirmarPedido = (e: FormEvent<HTMLFormElement>) => {
+  
+  const confirmarPedido = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    const lineas = articulos.map((articulo) => {
-      const personalizaciones = articulo.datosArreglo
-        .map((arreglo, indice) =>
-          [
-            `  Arreglo ${indice + 1}:`,
-            `  Destinatario: ${arreglo.destinatario || "No indicado"}`,
-            `  Teléfono: ${arreglo.telefonoDestinatario || "No indicado"}`,
-            `  Dedicatoria: ${arreglo.dedicatoria || "Sin dedicatoria"}`,
-            `  Remitente: ${arreglo.remitenteSecreto ? "Secreto" : arreglo.remitente || "No indicado"}`,
-          ].join("\n")
-        )
-        .join("\n");
+    if (procesando) return;
 
-      return [
-        `${articulo.nombre} x ${articulo.cantidad}`,
-        `Precio: ${formatoPrecio(articulo.precio * articulo.cantidad)}`,
-        personalizaciones,
+    const camposObligatorios = [
+      datos.nombre,
+      datos.telefono,
+      datos.departamento,
+      datos.provincia,
+      datos.distrito,
+      datos.direccion,
+      datos.referencia,
+      datos.fecha,
+      datos.horario,
+    ];
+
+    if (camposObligatorios.some((campo) => !campo.trim())) {
+      alert("Completa todos los datos obligatorios de entrega.");
+      return;
+    }
+
+    if (!/^[0-9]{9}$/.test(datos.telefono)) {
+      alert("El teléfono debe tener exactamente 9 dígitos.");
+      return;
+    }
+
+    const fechaHoy = new Date(
+      Date.now() - new Date().getTimezoneOffset() * 60000
+    ).toISOString().slice(0, 10);
+
+    if (datos.fecha < fechaHoy) {
+      alert("La fecha de entrega no puede ser anterior al día de hoy.");
+      return;
+    }
+
+    if (!["Mañana", "Tarde", "Noche"].includes(datos.horario)) {
+      alert("Selecciona un horario válido para la entrega.");
+      return;
+    }
+
+    setProcesando(true);
+
+    const clave = claveIdempotencia ?? crypto.randomUUID();
+    setClaveIdempotencia(clave);
+
+    try {
+      const respuesta = await fetch("/api/pedidos", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          claveIdempotencia: clave,
+          datos,
+          articulos: articulos.map((articulo) => ({
+            productoId: articulo.productoId,
+            cantidad: articulo.cantidad,
+            datosArreglo: articulo.datosArreglo,
+          })),
+        }),
+      });
+
+      const resultado = await respuesta.json();
+
+      if (!respuesta.ok || !resultado?.ok) {
+        throw new Error(
+          resultado?.error || "No se pudo registrar el pedido."
+        );
+      }
+
+      // Datos recuperados directamente de los detalles guardados.
+      type DetallePedido = {
+        producto_id: string;
+        nombre_producto: string;
+        codigo_producto: string;
+        precio_unitario: number | string;
+        cantidad: number;
+        subtotal: number | string;
+      };
+
+      const detalles: DetallePedido[] = resultado.detalles ?? [];
+
+      if (detalles.length === 0) {
+        throw new Error(
+          "El pedido fue registrado, pero no se recuperaron sus productos. Puedes volver a intentar sin generar otro pedido."
+        );
+      }
+
+      // Agrupamos productos repetidos y recuperamos sus personalizaciones.
+      const agrupados = new Map<
+        string,
+        {
+          producto_id: string;
+          nombre_producto: string;
+          codigo_producto: string;
+          precio_unitario: number;
+          cantidad: number;
+          subtotal: number;
+        }
+      >();
+
+      for (const detalle of detalles) {
+        const existente = agrupados.get(detalle.producto_id);
+
+        if (existente) {
+          existente.cantidad += Number(detalle.cantidad);
+          existente.subtotal += Number(detalle.subtotal);
+        } else {
+          agrupados.set(detalle.producto_id, {
+            producto_id: detalle.producto_id,
+            nombre_producto: detalle.nombre_producto,
+            codigo_producto: detalle.codigo_producto,
+            precio_unitario: Number(detalle.precio_unitario),
+            cantidad: Number(detalle.cantidad),
+            subtotal: Number(detalle.subtotal),
+          });
+        }
+      }
+
+      const lineas = Array.from(agrupados.values()).map((detalle) => {
+        const personalizaciones = articulos
+          .filter(
+            (articulo) => articulo.productoId === detalle.producto_id
+          )
+          .flatMap((articulo) => articulo.datosArreglo);
+
+        const textoPersonalizaciones = personalizaciones
+          .map((arreglo, indice) =>
+            [
+              `  Arreglo ${indice + 1}:`,
+              `  Destinatario: ${arreglo.destinatario || "No indicado"}`,
+              `  Teléfono: ${arreglo.telefonoDestinatario || "No indicado"}`,
+              `  Dedicatoria: ${arreglo.dedicatoria || "Sin dedicatoria"}`,
+              `  Remitente: ${
+                arreglo.remitenteSecreto
+                  ? "Secreto"
+                  : arreglo.remitente || "No indicado"
+              }`,
+            ].join("\n")
+          )
+          .join("\n");
+
+        return [
+          `${detalle.nombre_producto} x ${detalle.cantidad}`,
+          `Código: ${detalle.codigo_producto}`,
+          `Precio unitario: ${formatoPrecio(detalle.precio_unitario)}`,
+          `Subtotal: ${formatoPrecio(detalle.subtotal)}`,
+          textoPersonalizaciones,
+        ].join("\n");
+      });
+
+      const unidadesPedido = detalles.reduce(
+        (total: number, detalle: DetallePedido) =>
+          total + Number(detalle.cantidad),
+        0
+      );
+
+      const subtotalPedido = Number(resultado.subtotal);
+      const totalPedido = Number(resultado.total);
+
+      const mensaje = [
+        "Hola, Florería Ángela. Deseo confirmar mi pedido:",
+        "",
+        `NÚMERO DE PEDIDO: ${resultado.numeroPedido}`,
+        `Estado: Pendiente de confirmación`,
+        "",
+        "PRODUCTOS",
+        "",
+        ...lineas,
+        "",
+        "DATOS DE ENTREGA",
+        `Nombre de contacto: ${datos.nombre}`,
+        `Teléfono: ${datos.telefono}`,
+        `Departamento: ${datos.departamento}`,
+        `Provincia: ${datos.provincia}`,
+        `Distrito: ${datos.distrito}`,
+        `Dirección: ${datos.direccion}`,
+        `Referencia: ${datos.referencia || "Sin referencia"}`,
+        `Fecha preferida: ${datos.fecha}`,
+        `Horario preferido: ${datos.horario}`,
+        "",
+        `Unidades: ${unidadesPedido}`,
+        `Subtotal: ${formatoPrecio(subtotalPedido)}`,
+        "Delivery: Por confirmar",
+        `Total provisional: ${formatoPrecio(totalPedido)}`,
+        "",
+        "Quedo atento(a) a la confirmación del costo de entrega.",
       ].join("\n");
-    });
 
-    const mensaje = [
-      "Hola, Florería Ángela. Deseo confirmar mi pedido:",
-      "",
-      ...lineas,
-      "",
-      "DATOS DE ENTREGA",
-      `Nombre de contacto: ${datos.nombre}`,
-      `Teléfono: ${datos.telefono}`,
-      `Departamento: ${datos.departamento}`,
-      `Provincia: ${datos.provincia}`,
-      `Distrito: ${datos.distrito}`,
-      `Dirección: ${datos.direccion}`,
-      `Referencia: ${datos.referencia || "Sin referencia"}`,
-      `Fecha preferida: ${datos.fecha || "Por coordinar"}`,
-      `Horario preferido: ${datos.horario || "Por coordinar"}`,
-      "",
-      `Unidades: ${cantidadTotal}`,
-      `Subtotal: ${formatoPrecio(subtotal)}`,
-      "Delivery: Por confirmar",
-      `Total provisional: ${formatoPrecio(subtotal)}`,
-      "",
-      "Quedo atento(a) a la confirmación del costo de entrega.",
-    ].join("\n");
+      // El pedido ya está confirmado en Supabase.
+      // Ahora podemos vaciar el carrito y abrir WhatsApp.
+      vaciarCarrito();
+      setClaveIdempotencia(null);
 
-    window.location.href =
-      `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
+      window.location.href =
+        `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
+
+    } catch (error) {
+      console.error("Error al confirmar pedido:", error);
+
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Ocurrió un error al registrar el pedido. Intenta nuevamente."
+      );
+    } finally {
+      setProcesando(false);
+    }
   };
+
 
   if (articulos.length === 0) {
     return (
@@ -163,9 +333,15 @@ export default function CheckoutPage() {
                   <input
                     required
                     type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]{9}"
+                    maxLength={9}
                     value={datos.telefono}
-                    onChange={(e) => actualizar("telefono", e.target.value)}
-                    placeholder="Número para coordinar la entrega"
+                    onChange={(e) =>
+                      actualizar("telefono", e.target.value.replace(/\D/g, "").slice(0, 9))
+                    }
+                    placeholder="Ej. 997013430"
+                    title="Ingresa un teléfono peruano de 9 dígitos"
                     className="mt-2 w-full rounded-xl border border-[#E4DCD3] bg-white px-4 py-3 text-[#405C46] outline-none focus:border-[#A66B79]"
                   />
                 </label>
@@ -229,6 +405,7 @@ export default function CheckoutPage() {
                 <label className="text-sm text-[#405C46] sm:col-span-2">
                   Referencia para llegar
                   <textarea
+                    required
                     value={datos.referencia}
                     onChange={(e) => actualizar("referencia", e.target.value)}
                     rows={3}
@@ -252,6 +429,7 @@ export default function CheckoutPage() {
                 <label className="text-sm text-[#405C46]">
                   Fecha preferida
                   <input
+                    required
                     type="date"
                     value={datos.fecha}
                     min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)}
@@ -263,11 +441,12 @@ export default function CheckoutPage() {
                 <label className="text-sm text-[#405C46]">
                   Horario preferido
                   <select
+                    required
                     value={datos.horario}
                     onChange={(e) => actualizar("horario", e.target.value)}
                     className="mt-2 w-full rounded-xl border border-[#E4DCD3] bg-white px-4 py-3 text-[#405C46] outline-none focus:border-[#A66B79]"
-                  >
-                    <option value="">Por coordinar</option>
+                   >
+                    <option value="" disabled>Selecciona un horario</option>
                     <option value="Mañana">Mañana</option>
                     <option value="Tarde">Tarde</option>
                     <option value="Noche">Noche</option>
@@ -289,9 +468,14 @@ export default function CheckoutPage() {
                   key={articulo.clave}
                   className="flex justify-between gap-3 text-sm"
                 >
-                  <span className="text-[#796B6D]">
-                    {articulo.nombre} × {articulo.cantidad}
-                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[#796B6D]">
+                      {articulo.nombre} × {articulo.cantidad}
+                    </p>
+                    <p className="mt-1 text-xs font-semibold text-[#71856F]">
+                      Código: {articulo.codigo_producto}
+                    </p>
+                  </div>
                   <span className="shrink-0 font-medium text-[#405C46]">
                     {formatoPrecio(articulo.precio * articulo.cantidad)}
                   </span>
@@ -333,9 +517,12 @@ export default function CheckoutPage() {
 
             <button
               type="submit"
-              className="mt-7 w-full rounded-full bg-[#405C46] px-5 py-4 text-sm font-semibold text-white transition hover:bg-[#314936]"
-            >
-              Confirmar pedido por WhatsApp
+              disabled={procesando}
+              className="mt-7 w-full rounded-full bg-[#405C46] px-5 py-4 text-sm font-semibold text-white transition hover:bg-[#314936] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+              {procesando
+                ? "Registrando tu pedido..."
+                : "Confirmar pedido por WhatsApp"}
             </button>
 
             <Link

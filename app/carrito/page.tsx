@@ -93,6 +93,9 @@ export default function CarritoPage() {
                           <h2 className="font-serif text-xl font-semibold text-[#405C46]">
                             {articulo.nombre}
                           </h2>
+                          <p className="mt-1 text-xs font-semibold tracking-wide text-[#71856F]">
+                            Código: {articulo.codigo_producto}
+                          </p>
 
                           <p className="mt-1 text-sm text-[#A66B79]">
                             {formatoPrecio(articulo.precio)} por arreglo

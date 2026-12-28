@@ -5,9 +5,17 @@ import Menu from "../components/Menu";
 import { useEffect, useState } from "react";
 import GaleriaProducto from "../components/GaleriaProducto";
 import { createClient } from "@/lib/supabase/client";
+import { useCarrito } from "../context/CarritoProvider";
 
 const WHATSAPP = "51997013430";
 
+function normalizarTexto(texto: string) {
+  return texto
+    .toLocaleLowerCase("es")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
 // ID temporal de Tienda Admin Prueba.
 // Después lo cambiaremos para seleccionar la tienda correspondiente.
 const TIENDA_ID = "33333333-3333-4333-8333-333333333333";
@@ -32,6 +40,7 @@ type CategoriaDB = {
 
 type ProductoDB = {
   id: string;
+  codigo_producto: string;
   nombre: string;
   descripcion: string | null;
   precio: number;
@@ -47,6 +56,7 @@ type ImagenDB = {
 
 type ProductoCatalogo = {
   id: string;
+  codigo_producto: string;
   nombre: string;
   descripcion: string;
   precio: number;
@@ -55,10 +65,11 @@ type ProductoCatalogo = {
 };
 
 export default function Catalogo() {
+  const { agregarProducto } = useCarrito();
   const [categoriaAbierta, setCategoriaAbierta] = useState("");
   const [subcategoriaSeleccionada, setSubcategoriaSeleccionada] =
     useState("");
-
+  const [busqueda, setBusqueda] = useState("");
   const [categorias, setCategorias] = useState<CategoriaDB[]>([]);
   const [productos, setProductos] = useState<ProductoCatalogo[]>([]);
   const [cargando, setCargando] = useState(true);
@@ -79,7 +90,7 @@ export default function Catalogo() {
       ] = await Promise.all([
         supabase
           .from("productos")
-          .select("id, nombre, descripcion, precio, categoria_id")
+          .select("id, codigo_producto, nombre, descripcion, precio, categoria_id")
           .eq("tienda_id", TIENDA_ID)
           .eq("activo", true)
           .order("orden", { ascending: true }),
@@ -150,6 +161,7 @@ export default function Catalogo() {
       const productosPreparados: ProductoCatalogo[] =
         listaProductos.map((producto) => ({
           id: producto.id,
+          codigo_producto: producto.codigo_producto,
           nombre: producto.nombre,
           descripcion: producto.descripcion ?? "",
           precio: Number(producto.precio),
@@ -200,11 +212,54 @@ export default function Catalogo() {
     window.history.replaceState(null, "", "/catalogo");
   };
 
-  const productosFiltrados = productos.filter(
-    (producto) =>
-      producto.categoria.toLowerCase() ===
-      subcategoriaSeleccionada.toLowerCase()
+  const palabrasIgnoradas = new Set([
+  "de",
+  "del",
+  "la",
+  "las",
+  "el",
+  "los",
+  "en",
+  "con",
+  "y",
+  "para",
+  "por",
+  "un",
+  "una",
+]);
+
+const palabrasBusqueda = normalizarTexto(busqueda)
+  .split(/\s+/)
+  .filter(Boolean);
+
+const terminosBusqueda = palabrasBusqueda.filter(
+  (palabra) => !palabrasIgnoradas.has(palabra)
+);
+
+const terminosFinales =
+  terminosBusqueda.length > 0
+    ? terminosBusqueda
+    : palabrasBusqueda;
+
+const productosFiltrados = productos.filter((producto) => {
+  const coincideCategoria =
+    !subcategoriaSeleccionada ||
+    normalizarTexto(producto.categoria) ===
+      normalizarTexto(subcategoriaSeleccionada);
+
+  const textoProducto = normalizarTexto(
+    `${producto.nombre} ${producto.codigo_producto} ${producto.categoria}`
   );
+
+  const coincideBusqueda = terminosFinales.every((termino) =>
+    textoProducto.includes(termino)
+  );
+
+  return coincideCategoria && coincideBusqueda;
+});
+
+const mostrarResultados =
+  Boolean(busqueda.trim()) || Boolean(subcategoriaSeleccionada);
 
   const categoriasOtras = categorias.filter(
     (categoria) =>
@@ -226,6 +281,39 @@ export default function Catalogo() {
           <p className="mb-10 text-center text-[#796B6D]">
             Encuentra el arreglo floral perfecto para cada ocasión.
           </p>
+          <div className="mx-auto mb-8 max-w-2xl">
+            <label
+              htmlFor="buscador-productos"
+              className="mb-2 block font-medium text-[#405C46]"
+            >
+              ¿Qué producto estás buscando?
+            </label>
+
+            <div className="flex gap-2">
+              <input
+                id="buscador-productos"
+                type="search"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Ej.: girasoles, canasta, ramo de rosas..."
+                className="min-w-0 flex-1 rounded-full border border-[#DCCFC5] bg-white px-5 py-3 text-[#405C46] outline-none focus:border-[#A77E86]"
+              />
+
+              {busqueda && (
+                <button
+                  type="button"
+                  onClick={() => setBusqueda("")}
+                  className="rounded-full bg-[#E8C9CF]/50 px-5 py-3 text-sm font-medium text-[#55464A] hover:bg-[#E8C9CF]"
+                >
+                  Limpiar
+                </button>
+              )}
+            </div>
+
+            <p className="mt-2 text-sm text-[#796B6D]">
+              Puedes buscar por el tipo de producto, flor, presentación o código.
+            </p>
+          </div>
 
           {cargando && (
             <p className="py-10 text-center text-[#796B6D]">
@@ -239,18 +327,26 @@ export default function Catalogo() {
             </p>
           )}
 
-          {!cargando && !error && subcategoriaSeleccionada && (
+          {!cargando && !error && mostrarResultados && (
             <div className="mb-8 rounded-2xl bg-white p-6 text-center shadow-sm">
 
               <h2 className="text-2xl font-semibold text-[#405C46]">
-                {subcategoriaSeleccionada}
+                {busqueda.trim()
+                  ? "Resultados de búsqueda"
+                  : subcategoriaSeleccionada}
               </h2>
+
+              {busqueda.trim() && (
+                <p className="mt-2 text-sm text-[#796B6D]">
+                  Buscando: {busqueda}
+                </p>
+              )}
 
               {productosFiltrados.length > 0 ? (
                 <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
 
                   {productosFiltrados.map((producto) => {
-                    const mensaje = `¡Hola! Estoy interesado(a) en el producto ${producto.nombre}, cuyo precio es S/ ${producto.precio.toFixed(2)}. ¿Podrían brindarme más información?`;
+                    const mensaje = `¡Hola! Estoy interesado(a) en el producto ${producto.nombre}, código ${producto.codigo_producto}, cuyo precio es S/ ${producto.precio.toFixed(2)}. ¿Podrían brindarme más información?`;
 
                     const enlaceWhatsApp = `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(mensaje)}`;
 
@@ -269,6 +365,10 @@ export default function Catalogo() {
                             {producto.nombre}
                           </h3>
 
+                          <p className="mt-1 text-xs font-semibold tracking-wide text-[#A77E86]">
+                            Código: {producto.codigo_producto}
+                          </p>
+
                           <p className="mt-2 text-[#796B6D]">
                             {producto.descripcion}
                           </p>
@@ -277,11 +377,27 @@ export default function Catalogo() {
                             S/ {producto.precio.toFixed(2)}
                           </p>
 
+                          <button
+                            type="button"
+                            onClick={() =>
+                              agregarProducto({
+                                productoId: producto.id,
+                                codigo_producto: producto.codigo_producto,
+                                nombre: producto.nombre,
+                                precio: producto.precio,
+                                imagen: producto.imagenes[0] ?? "",
+                              })
+                            }
+                            className="mt-5 block w-full rounded-full border border-[#A4B5A0] px-4 py-3 text-center font-semibold text-[#405C46] transition hover:bg-[#E8C9CF]/30"
+                          >
+                            Agregar al carrito
+                          </button>
+
                           <a
                             href={enlaceWhatsApp}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="mt-5 block rounded-full bg-[#405C46] px-4 py-3 text-center font-semibold text-white transition hover:bg-[#314936]"
+                            className="mt-3 block rounded-full bg-[#405C46] px-4 py-3 text-center font-semibold text-white transition hover:bg-[#314936]"
                           >
                             Consultar por WhatsApp
                           </a>
@@ -293,15 +409,20 @@ export default function Catalogo() {
                 </div>
               ) : (
                 <p className="mt-4 text-[#796B6D]">
-                  Todavía no tenemos productos en esta categoría.
+                  {busqueda.trim()
+                    ? "No encontramos productos que coincidan con tu búsqueda."
+                    : "Todavía no tenemos productos en esta categoría."}
                 </p>
               )}
 
               <button
-                onClick={limpiarSeleccion}
+                onClick={() => {
+                  setBusqueda("");
+                  limpiarSeleccion();
+                }}
                 className="mt-6 text-sm font-medium text-[#405C46] underline"
               >
-                Limpiar selección
+                Limpiar filtros
               </button>
             </div>
           )}

@@ -14,6 +14,7 @@ type AdminPanelProps = {
 
 type Producto = {
   id: string;
+  codigo_producto: string;
   nombre: string;
   descripcion: string | null;
   precio: number;
@@ -66,7 +67,7 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
   const registroProductoEnCurso = useRef(false);
   const [subiendoImagen, setSubiendoImagen] = useState(false);
   const [guardandoCategoria, setGuardandoCategoria] = useState(false);
-
+  const [productoProcesandoId, setProductoProcesandoId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
 
@@ -251,7 +252,7 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
           supabase
             .from("productos")
             .select(
-              "id, nombre, descripcion, precio, activo, categoria_id, orden",
+              "id, codigo_producto, nombre, descripcion, precio, activo, categoria_id, orden",
             )
             .eq("tienda_id", tiendaId)
             .order("orden", { ascending: true }),
@@ -407,7 +408,7 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
           activo: true,
           orden: productos.length + 1,
         })
-        .select("id, nombre, descripcion, precio, activo, categoria_id, orden")
+        .select("id, codigo_producto, nombre, descripcion, precio, activo, categoria_id, orden")
         .single();
 
       if (errorRegistro) {
@@ -694,6 +695,162 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
       setError("Ocurrió un error inesperado al actualizar la categoría.");
     } finally {
       setGuardandoCategoria(false);
+    }
+  }
+    // Activar o desactivar un producto
+  async function cambiarEstadoProducto(producto: Producto) {
+    if (productoProcesandoId) return;
+
+    setError("");
+    setMensaje("");
+    setProductoProcesandoId(producto.id);
+
+    try {
+      const nuevoEstado = !producto.activo;
+
+      const { error: errorEstado } = await supabase
+        .from("productos")
+        .update({ activo: nuevoEstado })
+        .eq("id", producto.id)
+        .eq("tienda_id", tiendaId);
+
+      if (errorEstado) throw errorEstado;
+
+      setProductos((actuales) =>
+        actuales.map((item) =>
+          item.id === producto.id
+            ? { ...item, activo: nuevoEstado }
+            : item,
+        ),
+      );
+
+      setMensaje(
+        nuevoEstado
+          ? "Producto activado correctamente."
+          : "Producto desactivado. Ya no aparecerá en la tienda.",
+      );
+    } catch (error) {
+      console.error("Error al cambiar estado del producto:", error);
+      setError("No se pudo cambiar el estado del producto.");
+    } finally {
+      setProductoProcesandoId(null);
+    }
+  }
+
+  // Eliminar un producto únicamente si no tiene pedidos asociados
+  async function eliminarProducto(producto: Producto) {
+    if (productoProcesandoId) return;
+
+    const confirmar = window.confirm(
+      `¿Seguro que deseas eliminar "${producto.nombre}"? Esta acción no se puede deshacer.`,
+    );
+
+    if (!confirmar) return;
+
+    setError("");
+    setMensaje("");
+    setProductoProcesandoId(producto.id);
+
+    try {
+      // Comprobar si el producto aparece en pedidos
+      const { count, error: errorPedidos } = await supabase
+        .from("pedido_detalles")
+        .select("producto_id", { count: "exact", head: true })
+        .eq("tienda_id", tiendaId)
+        .eq("producto_id", producto.id);
+
+      if (errorPedidos) {
+        throw new Error(
+          "No se pudo comprobar si el producto tiene pedidos. No se eliminó.",
+        );
+      }
+
+      if ((count ?? 0) > 0) {
+        setError(
+          `No se puede eliminar "${producto.nombre}" porque aparece en pedidos. Puedes desactivarlo para ocultarlo de la tienda.`,
+        );
+        return;
+      }
+
+      // Obtener las rutas de las fotografías guardadas en nuestro bucket
+      const fotografiasProducto = imagenes.filter(
+        (imagen) => imagen.producto_id === producto.id,
+      );
+
+      const marcador = "/storage/v1/object/public/productos/";
+      const prefijoEsperado = `${tiendaId}/${producto.id}/`;
+
+      const rutasArchivos = fotografiasProducto
+        .map((imagen) => {
+          try {
+            const url = new URL(imagen.imagen_url);
+            const posicion = url.pathname.indexOf(marcador);
+
+            if (posicion === -1) return null;
+
+            const ruta = decodeURIComponent(
+              url.pathname.slice(posicion + marcador.length),
+            );
+
+            return ruta.startsWith(prefijoEsperado) ? ruta : null;
+          } catch {
+            return null;
+          }
+        })
+        .filter((ruta): ruta is string => ruta !== null);
+
+      // Eliminar el producto. Supabase eliminará sus registros de imágenes
+      // relacionados mediante la relación CASCADE existente.
+      const { data: productoEliminado, error: errorEliminacion } =
+        await supabase
+          .from("productos")
+          .delete()
+          .eq("id", producto.id)
+          .eq("tienda_id", tiendaId)
+          .select("id")
+          .maybeSingle();
+
+      if (errorEliminacion) throw errorEliminacion;
+
+      if (!productoEliminado) {
+        throw new Error(
+          "No se eliminó el producto. Verifica tus permisos y vuelve a intentarlo.",
+        );
+      }
+
+      // Retirar los archivos físicos del bucket
+      let avisoFotografias = "";
+
+      if (rutasArchivos.length > 0) {
+        const { error: errorStorage } = await supabase.storage
+          .from("productos")
+          .remove(rutasArchivos);
+
+        if (errorStorage) {
+          console.error("No se pudieron retirar algunas fotografías:", errorStorage);
+          avisoFotografias =
+            " El producto fue eliminado, pero algunas fotografías no pudieron retirarse del almacenamiento.";
+        }
+      }
+
+      setProductos((actuales) =>
+        actuales.filter((item) => item.id !== producto.id),
+      );
+
+      setImagenes((actuales) =>
+        actuales.filter((imagen) => imagen.producto_id !== producto.id),
+      );
+
+      setMensaje(`Producto eliminado correctamente.${avisoFotografias}`);
+    } catch (error) {
+      console.error("Error al eliminar producto:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo eliminar el producto.",
+      );
+    } finally {
+      setProductoProcesandoId(null);
     }
   }
 
@@ -1359,14 +1516,23 @@ setMensaje(
                   </div>
 
                   <div className="grid gap-4 md:grid-cols-2">
-                    <input
-                      type="text"
-                      placeholder="Nombre del producto"
-                      value={nombreNuevo}
-                      onChange={(e) => setNombreNuevo(e.target.value)}
-                      required
-                      className="rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
-                    />
+                    <div className="space-y-2">
+                      <input
+                        type="text"
+                        placeholder="Nombre del producto"
+                        value={nombreNuevo}
+                        onChange={(e) => setNombreNuevo(e.target.value)}
+                        required
+                        className="w-full rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                      />
+
+                      <p className="text-xs leading-relaxed text-gray-500">
+                        Escribe un nombre claro que identifique el producto.
+                        Incluye características importantes como tipo, flor,
+                        material, presentación o modelo. Este nombre ayudará
+                        a los clientes a encontrarlo mediante el buscador.
+                      </p>
+                    </div>
 
                     <input
                       type="number"
@@ -1396,13 +1562,20 @@ setMensaje(
                         ))}
                     </select>
 
-                    <textarea
-                      placeholder="Descripción del producto"
-                      value={descripcionNueva}
-                      onChange={(e) => setDescripcionNueva(e.target.value)}
-                      rows={3}
-                      className="rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
-                    />
+                   <div className="space-y-2">
+                      <textarea
+                        placeholder="Descripción del producto"
+                        value={descripcionNueva}
+                        onChange={(e) => setDescripcionNueva(e.target.value)}
+                        rows={3}
+                        className="w-full rounded-xl border bg-white p-3 outline-none focus:border-pink-400"
+                      />
+
+                      <p className="text-xs leading-relaxed text-gray-500">
+                        Aquí puedes explicar los detalles, cantidades,
+                        materiales, beneficios y opciones de personalización.
+                      </p>
+                    </div>
                   </div>
 
                   <button
@@ -1455,6 +1628,10 @@ setMensaje(
                             {producto.nombre}
                           </h4>
 
+                          <p className="mt-1 text-xs font-semibold tracking-wide text-pink-700">
+                            Código: {producto.codigo_producto}
+                          </p>
+
                           <p className="mt-1 text-sm text-gray-500">
                             {nombreCategoria(producto.categoria_id)}
                           </p>
@@ -1483,6 +1660,29 @@ setMensaje(
                           >
                             {producto.activo ? "Activo" : "Inactivo"}
                           </span>
+                          <div className="mt-3 flex flex-wrap justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => cambiarEstadoProducto(producto)}
+                              disabled={productoProcesandoId !== null}
+                              className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+                            >
+                              {productoProcesandoId === producto.id
+                                ? "Procesando..."
+                                : producto.activo
+                                  ? "Desactivar"
+                                  : "Activar"}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => eliminarProducto(producto)}
+                              disabled={productoProcesandoId !== null}
+                              className="rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                            >
+                              Eliminar
+                            </button>
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -1683,7 +1883,7 @@ setMensaje(
 
                       {productos.map((producto) => (
                         <option key={producto.id} value={producto.id}>
-                          {producto.nombre}
+                          {producto.codigo_producto} — {producto.nombre}
                         </option>
                       ))}
                     </select>

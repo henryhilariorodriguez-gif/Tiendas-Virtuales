@@ -22,7 +22,8 @@ export type DatosArreglo = {
 
 export type ProductoCarrito = {
   clave: string;
-  productoId: string;
+  productoId: string
+  codigo_producto: string;
   nombre: string;
   precio: number;
   imagen: string;
@@ -32,6 +33,7 @@ export type ProductoCarrito = {
 
 type ProductoNuevo = {
   productoId: string | number;
+  codigo_producto: string;
   nombre: string;
   precio: number;
   imagen: string;
@@ -78,7 +80,15 @@ export function CarritoProvider({ children }: { children: ReactNode }) {
         const datos: unknown = JSON.parse(guardado);
 
         if (Array.isArray(datos)) {
-          setArticulos(datos as ProductoCarrito[]);
+          setArticulos(
+            datos.map((articulo: ProductoCarrito) => ({
+              ...articulo,
+              codigo_producto: articulo.codigo_producto ?? "Código anterior",
+              datosArreglo: Array.isArray(articulo.datosArreglo)
+                ? articulo.datosArreglo
+                : [],
+            }))
+          );
         }
       }
     } catch (error) {
@@ -107,6 +117,7 @@ export function CarritoProvider({ children }: { children: ReactNode }) {
     const nuevoArticulo: ProductoCarrito = {
       clave: crypto.randomUUID(),
       productoId,
+      codigo_producto: producto.codigo_producto,
       nombre: producto.nombre,
       precio: producto.precio,
       imagen: producto.imagen,

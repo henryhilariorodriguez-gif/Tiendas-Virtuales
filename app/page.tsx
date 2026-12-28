@@ -12,6 +12,7 @@ const WHATSAPP = "51997013430";
 
 type ProductoDB = {
   id: string;
+  codigo_producto: string;
   nombre: string;
   descripcion: string | null;
   precio: number;
@@ -26,6 +27,7 @@ type ImagenDB = {
 
 type ProductoInicio = {
   id: string;
+  codigo_producto: string;
   nombre: string;
   descripcion: string;
   precio: number;
@@ -59,7 +61,7 @@ export default function Home() {
           await Promise.all([
             supabase
               .from("productos")
-              .select("id, nombre, descripcion, precio")
+              .select("id, codigo_producto, nombre, descripcion, precio")
               .eq("tienda_id", TIENDA_ID)
               .eq("activo", true)
               .order("orden", { ascending: true }),
@@ -106,6 +108,7 @@ export default function Home() {
         const productosPreparados: ProductoInicio[] =
           listaProductos.map((producto) => ({
             id: producto.id,
+            codigo_producto: producto.codigo_producto,
             nombre: producto.nombre,
             descripcion: producto.descripcion ?? "",
             precio: Number(producto.precio),
@@ -168,11 +171,11 @@ export default function Home() {
 
   const mensajeWhatsApp = (producto: ProductoInicio) =>
     encodeURIComponent(
-      `Hola, Florería Ángela. Me interesa ${producto.nombre} de S/ ${producto.precio.toFixed(2)}. ¿Podrían brindarme información?`
+      `Hola, Florería Ángela. Me interesa el producto ${producto.nombre}, código ${producto.codigo_producto}, de S/ ${producto.precio.toFixed(2)}. ¿Podrían brindarme información?`
     );
 
-  return (
-    <main className="min-h-screen bg-[#F9F5EF] text-[#55464A]">
+    return (
+      <main className="min-h-screen bg-[#F9F5EF] text-[#55464A]">
 
       <Menu />
 
@@ -408,6 +411,9 @@ export default function Home() {
                     <h3 className="font-serif text-xl font-semibold text-[#405C46]">
                       {producto.nombre}
                     </h3>
+                    <p className="mt-1 text-xs font-semibold tracking-wide text-[#A77E86]">
+                      Código: {producto.codigo_producto}
+                    </p>
 
                     <p className="mt-3 min-h-12 text-sm leading-6 text-[#796B6D]">
                       {producto.descripcion}
@@ -422,6 +428,7 @@ export default function Home() {
                       onClick={() =>
                         agregarProducto({
                           productoId: producto.id,
+                          codigo_producto: producto.codigo_producto,
                           nombre: producto.nombre,
                           precio: producto.precio,
                           imagen: producto.imagen,
@@ -565,6 +572,9 @@ export default function Home() {
                 <h2 className="mt-4 font-serif text-3xl font-semibold text-[#405C46]">
                   {productoSeleccionado.nombre}
                 </h2>
+                <p className="mt-2 text-sm font-semibold tracking-wide text-[#A77E86]">
+                  Código: {productoSeleccionado.codigo_producto}
+                </p>
 
                 <p className="mt-5 text-3xl font-semibold text-[#A77E86]">
                   S/ {productoSeleccionado.precio.toFixed(2)}
@@ -595,6 +605,7 @@ export default function Home() {
                   onClick={() => {
                     agregarProducto({
                       productoId: productoSeleccionado.id,
+                      codigo_producto: productoSeleccionado.codigo_producto,
                       nombre: productoSeleccionado.nombre,
                       precio: productoSeleccionado.precio,
                       imagen: productoSeleccionado.imagen,
