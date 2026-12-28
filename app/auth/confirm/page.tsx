@@ -8,6 +8,7 @@ import { createClient } from "@/lib/supabase/client";
 export default function ConfirmarInvitacionPage() {
   const router = useRouter();
   const iniciado = useRef(false);
+
   const [mensaje, setMensaje] = useState(
     "Estamos verificando tu invitación..."
   );
@@ -18,15 +19,23 @@ export default function ConfirmarInvitacionPage() {
     iniciado.current = true;
 
     async function confirmar() {
-      const parametros = new URLSearchParams(
+      const consulta = new URLSearchParams(
+        window.location.search
+      );
+
+      const fragmento = new URLSearchParams(
         window.location.hash.substring(1)
       );
 
-      const errorDescripcion = parametros.get("error_description");
-      const accessToken = parametros.get("access_token");
-      const refreshToken = parametros.get("refresh_token");
+      const errorDescripcion =
+        consulta.get("error_description") ||
+        fragmento.get("error_description");
 
-      if (errorDescripcion) {
+      const codigoError =
+        consulta.get("error") ||
+        fragmento.get("error");
+
+      if (errorDescripcion || codigoError) {
         setMensaje(
           "El enlace de invitación no pudo validarse. Puede haber vencido o ya haber sido utilizado."
         );
@@ -34,29 +43,19 @@ export default function ConfirmarInvitacionPage() {
         return;
       }
 
-      if (!accessToken || !refreshToken) {
-        setMensaje(
-          "No encontramos una sesión válida. Abre nuevamente el enlace de invitación que recibiste."
-        );
-        setError(true);
-        return;
-      }
-
       const supabase = createClient();
 
-      const { error: errorSesion } = await supabase.auth.setSession({
-        access_token: accessToken,
-        refresh_token: refreshToken,
-      });
+      const { data, error: errorSesion } =
+        await supabase.auth.getSession();
 
-      if (errorSesion) {
+      if (errorSesion || !data.session?.user) {
         console.error(
           "[CONFIRMACION DE INVITACION]",
-          errorSesion.message
+          errorSesion?.message || "No se encontró una sesión."
         );
 
         setMensaje(
-          "No se pudo validar tu invitación. Inténtalo nuevamente con un enlace válido."
+          "No se pudo validar tu invitación. Abre nuevamente el enlace que recibiste o solicita ayuda al propietario de Tiendas Virtuales."
         );
         setError(true);
         return;
@@ -65,7 +64,7 @@ export default function ConfirmarInvitacionPage() {
       window.history.replaceState(
         null,
         "",
-        window.location.pathname + window.location.search
+        window.location.pathname
       );
 
       router.replace("/configurar-acceso");
@@ -73,8 +72,14 @@ export default function ConfirmarInvitacionPage() {
     }
 
     confirmar().catch((errorDesconocido) => {
-      console.error("[CONFIRMACION DE INVITACION]", errorDesconocido);
-      setMensaje("Ocurrió un problema al verificar tu invitación.");
+      console.error(
+        "[CONFIRMACION DE INVITACION]",
+        errorDesconocido
+      );
+
+      setMensaje(
+        "Ocurrió un problema al verificar tu invitación."
+      );
       setError(true);
     });
   }, [router]);
