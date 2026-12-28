@@ -19,6 +19,34 @@ const supabaseAdmin = createClient(
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+type DatosArregloEntrada = {
+  destinatario: string;
+  telefonoDestinatario: string;
+  dedicatoria: string;
+  remitente: string;
+  remitenteSecreto: boolean;
+};
+
+type DatosEntregaEntrada = {
+  nombre: string;
+  telefono: string;
+  departamento: string;
+  provincia: string;
+  distrito: string;
+  direccion: string;
+  referencia: string;
+  fecha: string;
+  horario: string;
+};
+
+function esTexto(valor: unknown): valor is string {
+  return typeof valor === "string";
+}
+
+function esObjeto(valor: unknown): valor is Record<string, unknown> {
+  return typeof valor === "object" && valor !== null && !Array.isArray(valor);
+}
+
 export async function POST(request: Request) {
   try {
     if (
@@ -31,13 +59,18 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
+    const body: unknown = await request.json();
 
-    const {
-      claveIdempotencia,
-      datos,
-      articulos,
-    } = body;
+    if (!esObjeto(body)) {
+      return NextResponse.json(
+        { error: "La solicitud del pedido no es válida." },
+        { status: 500 }
+     );
+    }
+
+    const claveIdempotencia = body.claveIdempotencia;
+    const datos = body.datos;
+    const articulos = body.articulos;
 
     if (
       typeof claveIdempotencia !== "string" ||
@@ -50,7 +83,7 @@ export async function POST(request: Request) {
     }
 
     if (
-      !datos ||
+      !esObjeto(datos) ||
       !Array.isArray(articulos) ||
       articulos.length === 0 ||
       articulos.length > 50
@@ -61,46 +94,110 @@ export async function POST(request: Request) {
       );
     }
 
-    const items = articulos.map((articulo: any) => {
+        const camposEntrega = [
+      "nombre",
+      "telefono",
+      "departamento",
+      "provincia",
+      "distrito",
+      "direccion",
+      "referencia",
+      "fecha",
+      "horario",
+    ] as const;
+
+    if (!camposEntrega.every((campo) => esTexto(datos[campo]))) {
+      return NextResponse.json(
+        { error: "Los datos de entrega no tienen un formato válido." },
+        { status: 400 }
+      );
+    }
+
+    const datosEntrega: DatosEntregaEntrada = {
+      nombre: datos.nombre as string,
+      telefono: datos.telefono as string,
+      departamento: datos.departamento as string,
+      provincia: datos.provincia as string,
+      distrito: datos.distrito as string,
+      direccion: datos.direccion as string,
+      referencia: datos.referencia as string,
+      fecha: datos.fecha as string,
+      horario: datos.horario as string,
+    };
+
+    const items: {
+      producto_id: string;
+      cantidad: number;
+      datos_arreglo: DatosArregloEntrada[];
+    }[] = [];
+
+    for (const articulo of articulos) {
       if (
-        !UUID_REGEX.test(String(articulo.productoId)) ||
+        !esObjeto(articulo) ||
+        typeof articulo.productoId !== "string" ||
+        !UUID_REGEX.test(articulo.productoId) ||
         !Number.isInteger(articulo.cantidad) ||
-        articulo.cantidad < 1 ||
-        articulo.cantidad > 100 ||
-        !Array.isArray(articulo.datosArreglo)
+        (articulo.cantidad as number) < 1 ||
+        (articulo.cantidad as number) > 100 ||
+        !Array.isArray(articulo.datosArreglo) ||
+        articulo.datosArreglo.length !== articulo.cantidad
       ) {
-        throw new Error("Hay un producto con datos inválidos.");
+        return NextResponse.json(
+          { error: "Hay un producto con datos inválidos." },
+          { status: 400 }
+        );
       }
 
-      return {
+      const datosArreglo: DatosArregloEntrada[] = [];
+
+      for (const arreglo of articulo.datosArreglo) {
+        if (
+          !esObjeto(arreglo) ||
+          !esTexto(arreglo.destinatario) ||
+          !esTexto(arreglo.telefonoDestinatario) ||
+          !esTexto(arreglo.dedicatoria) ||
+          !esTexto(arreglo.remitente) ||
+          typeof arreglo.remitenteSecreto !== "boolean"
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                "Los datos de personalización de un producto no son válidos.",
+            },
+            { status: 400 }
+          );
+        }
+
+        datosArreglo.push({
+          destinatario: arreglo.destinatario,
+          telefonoDestinatario: arreglo.telefonoDestinatario,
+          dedicatoria: arreglo.dedicatoria,
+          remitente: arreglo.remitente,
+          remitenteSecreto: arreglo.remitenteSecreto,
+        });
+      }
+
+      items.push({
         producto_id: articulo.productoId,
-        cantidad: articulo.cantidad,
-        datos_arreglo: articulo.datosArreglo.map((arreglo: any) => ({
-          destinatario: String(arreglo.destinatario ?? ""),
-          telefonoDestinatario: String(
-            arreglo.telefonoDestinatario ?? ""
-          ),
-          dedicatoria: String(arreglo.dedicatoria ?? ""),
-          remitente: String(arreglo.remitente ?? ""),
-          remitenteSecreto: arreglo.remitenteSecreto === true,
-        })),
-      };
-    });
+        cantidad: articulo.cantidad as number,
+        datos_arreglo: datosArreglo,
+      });
+    }
 
     const { data: resultado, error } = await supabaseAdmin.rpc(
       "crear_pedido_transaccional",
       {
         p_tienda_id: TIENDA_ID,
         p_clave_idempotencia: claveIdempotencia,
-        p_cliente_nombre: String(datos.nombre ?? ""),
-        p_cliente_telefono: String(datos.telefono ?? ""),
-        p_departamento: String(datos.departamento ?? ""),
-        p_provincia: String(datos.provincia ?? ""),
-        p_distrito: String(datos.distrito ?? ""),
-        p_direccion: String(datos.direccion ?? ""),
-        p_referencia: String(datos.referencia ?? ""),
-        p_fecha_entrega: datos.fecha,
-        p_horario_entrega: datos.horario,
+        p_cliente_nombre: datosEntrega.nombre,
+        p_cliente_telefono: datosEntrega.telefono,
+        p_departamento: datosEntrega.departamento,
+        p_provincia: datosEntrega.provincia,
+        p_distrito: datosEntrega.distrito,
+        p_direccion: datosEntrega.direccion,
+        p_referencia: datosEntrega.referencia,
+        p_fecha_entrega: datosEntrega.fecha,
+        p_horario_entrega: datosEntrega.horario,
         p_items: items,
       }
     );
@@ -109,19 +206,21 @@ export async function POST(request: Request) {
       console.error("Error registrando pedido:", error);
 
       return NextResponse.json(
-        { error: error.message || "No se pudo registrar el pedido." },
+        {
+          error:
+            "No se pudo registrar el pedido. Verifica los datos e intenta nuevamente.",
+        },
         { status: 400 }
       );
     }
 
     const pedido = resultado as {
-      ok: boolean;
-      pedido_id: string;
-      numero_pedido: number | string;
-      unidades: number;
-      subtotal: number;
-      total: number;
-      duplicado: boolean;
+        ok: boolean;
+        pedido_id: string;
+        numero_pedido: number | string;
+        subtotal: number;
+        total: number;
+        duplicado: boolean;
     };
 
     if (!pedido?.ok || !pedido.pedido_id) {
@@ -152,12 +251,16 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
+    const unidades = (detalles ?? []).reduce(
+      (total, detalle) => total + Number(detalle.cantidad),
+      0
+    );
 
     return NextResponse.json({
       ok: true,
       pedidoId: pedido.pedido_id,
       numeroPedido: pedido.numero_pedido,
-      unidades: pedido.unidades,
+      unidades: unidades,
       subtotal: Number(pedido.subtotal),
       total: Number(pedido.total),
       duplicado: pedido.duplicado,
@@ -168,12 +271,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Ocurrió un error al procesar el pedido.",
+        error: "Ocurrió un error al procesar el pedido.",
       },
-      { status: 400 }
-    );
+      { status: 500 }
+   );
   }
 }

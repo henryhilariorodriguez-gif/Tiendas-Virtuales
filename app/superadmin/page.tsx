@@ -1,16 +1,18 @@
 ﻿export const instant = false;
 
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import BotonCerrarSesion from "@/app/components/BotonCerrarSesion";
-import { cambiarEstadoTienda } from "./actions";
+import { cambiarEstadoTienda, crearTienda, recuperarAdministradorTienda } from "./actions";
 
 type Props = {
   searchParams: Promise<{ resultado?: string }>;
 };
 
 export default async function SuperAdminPage({ searchParams }: Props) {
-  const supabase = await createClient();
+    await connection();
+const supabase = await createClient();
 
   const { data: { user }, error: authError } =
     await supabase.auth.getUser();
@@ -67,6 +69,23 @@ export default async function SuperAdminPage({ searchParams }: Props) {
     error: "No se pudo actualizar la tienda. Verifica los permisos y vuelve a intentarlo.",
     sin_permiso: "Tu usuario no tiene autorización para realizar esta operación.",
     datos_invalidos: "Los datos enviados no son válidos.",
+    tienda_creada: "La tienda fue creada y se envió la invitación al administrador.",
+    registro_datos_invalidos: "Revisa los datos del negocio y del administrador.",
+    registro_duplicado: "Ya existe una tienda con ese slug o código de tienda.",
+    registro_correo_existente: "Ese correo ya tiene una cuenta en Supabase. No se creó la tienda.",
+    registro_invitacion_error: "No se pudo enviar la invitación. No se conservó la tienda incompleta.",
+    registro_perfil_error: "No se pudo crear el perfil. Se intentó revertir la cuenta y la tienda.",
+    registro_error: "No se pudo crear la tienda. Verifica los datos e inténtalo nuevamente.",
+    recuperacion_datos_invalidos: "Revisa el nombre del administrador y el correo electrónico.",
+    recuperacion_tienda_error: "No se pudo localizar la tienda existente.",
+    recuperacion_tienda_no_pendiente: "La recuperación solo está permitida para tiendas pendientes.",
+    recuperacion_consulta_error: "No se pudo comprobar la cuenta o el perfil. No se realizaron cambios.",
+    recuperacion_ya_asignado: "Esta tienda ya tiene un administrador asignado.",
+    recuperacion_busqueda_error: "No se pudo consultar las cuentas de Supabase. No se envió ninguna invitación.",
+    recuperacion_invitacion_error: "No se pudo enviar la invitación. La tienda se conservó.",
+    recuperacion_cuenta_vinculada: "El correo ya tiene un perfil asociado a otra cuenta o tienda. No se modificó.",
+    recuperacion_perfil_error: "La cuenta de acceso se conservó, pero no se pudo crear su perfil. Puedes volver a intentar la recuperación.",
+    administrador_recuperado: "El administrador fue asociado correctamente a la tienda existente.",
   };
 
   const lista = tiendas ?? [];
@@ -95,7 +114,7 @@ export default async function SuperAdminPage({ searchParams }: Props) {
         {resultado && mensajes[resultado] && (
           <div
             className={`mb-6 rounded-xl p-4 text-sm ${
-              resultado === "activada" || resultado === "suspendida"
+              resultado === "activada" || resultado === "suspendida" || resultado === "administrador_recuperado"
                 ? "bg-green-50 text-green-800"
                 : "bg-red-50 text-red-800"
             }`}
@@ -123,6 +142,109 @@ export default async function SuperAdminPage({ searchParams }: Props) {
           </div>
         </section>
 
+        <section className="mb-8 rounded-2xl bg-white p-6 shadow-sm">
+          <h2 className="text-xl font-bold text-[#405C46]">
+            ＋ Crear nueva tienda
+          </h2>
+          <p className="mt-2 text-sm text-gray-600">
+            Registra un negocio y crea el acceso de su administrador.
+            La tienda quedará pendiente de aprobación.
+          </p>
+
+          <form action={crearTienda} className="mt-6 grid gap-4 md:grid-cols-2">
+            <div>
+              <label htmlFor="nombre" className="mb-1 block text-sm font-medium">
+                Nombre del negocio
+              </label>
+              <input
+                id="nombre"
+                name="nombre"
+                required
+                maxLength={100}
+                placeholder="Ej. Florería Ángela"
+                className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-800"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="slug" className="mb-1 block text-sm font-medium">
+                Dirección web (slug)
+              </label>
+              <input
+                id="slug"
+                name="slug"
+                required
+                maxLength={100}
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                placeholder="floreria-angela"
+                className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-800"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Minúsculas, números y guiones. Sin espacios ni tildes.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="codigoTienda" className="mb-1 block text-sm font-medium">
+                Código de tienda
+              </label>
+              <input
+                id="codigoTienda"
+                name="codigoTienda"
+                required
+                minLength={2}
+                maxLength={3}
+                pattern="[A-Za-z]{2,3}"
+                placeholder="FA"
+                className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-800 uppercase"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Dos o tres letras. Ejemplo: FA.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="nombreAdministrador" className="mb-1 block text-sm font-medium">
+                Nombre completo del administrador
+              </label>
+              <input
+                id="nombreAdministrador"
+                name="nombreAdministrador"
+                required
+                maxLength={120}
+                placeholder="Nombre del responsable"
+                className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-800"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label htmlFor="email" className="mb-1 block text-sm font-medium">
+                Correo electrónico del administrador
+              </label>
+              <input
+                id="email"
+                name="email"
+                type="email"
+                required
+                maxLength={254}
+                placeholder="administrador@negocio.com"
+                className="w-full rounded-xl border border-gray-300 bg-white px-4 py-3 text-gray-800"
+              />
+              <p className="mt-1 text-xs text-gray-500">
+                Supabase enviará una invitación para configurar el acceso.
+              </p>
+            </div>
+
+            <div className="md:col-span-2">
+              <button
+                type="submit"
+                className="rounded-xl bg-[#405C46] px-6 py-3 font-semibold text-white hover:bg-[#304936]"
+              >
+                Crear tienda y enviar invitación
+              </button>
+            </div>
+          </form>
+        </section>
         <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="mb-5 text-xl font-bold text-[#405C46]">
             Tiendas registradas
@@ -180,7 +302,7 @@ export default async function SuperAdminPage({ searchParams }: Props) {
   </p>
 
   <p className="mt-1 text-xs text-gray-400">
-    Registrada: {new Date(tienda.created_at).toLocaleDateString("es-PE")}
+    Registrada: {tienda.created_at.slice(0, 10).split("-").reverse().join("/")}
   </p>
 
   <span
@@ -196,7 +318,49 @@ export default async function SuperAdminPage({ searchParams }: Props) {
   </span>
 </div>
 
-                  <div>
+                  <div className="space-y-3">
+                    {!administrador && tienda.estado === "pendiente" && (
+                      <form
+                        action={recuperarAdministradorTienda}
+                        className="max-w-md space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4"
+                      >
+                        <input
+                          type="hidden"
+                          name="tiendaId"
+                          value={tienda.id}
+                        />
+
+                        <p className="text-sm font-semibold text-amber-900">
+                          Recuperar administrador
+                        </p>
+
+                        <input
+                          name="nombreAdministrador"
+                          required
+                          minLength={2}
+                          maxLength={120}
+                          placeholder="Nombre completo del administrador"
+                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800"
+                        />
+
+                        <input
+                          name="email"
+                          type="email"
+                          required
+                          maxLength={254}
+                          placeholder="Mismo correo de la invitación anterior"
+                          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800"
+                        />
+
+                        <button
+                          type="submit"
+                          className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-800"
+                        >
+                          Recuperar acceso del administrador
+                        </button>
+                      </form>
+                    )}
+
                     {tienda.estado === "pendiente" && (
                       <form action={cambiarEstadoTienda}>
                         <input type="hidden" name="tiendaId" value={tienda.id} />
@@ -246,3 +410,8 @@ export default async function SuperAdminPage({ searchParams }: Props) {
     </main>
   );
 }
+
+
+
+
+

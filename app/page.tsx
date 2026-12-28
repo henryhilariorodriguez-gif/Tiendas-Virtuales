@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
@@ -8,7 +8,6 @@ import { useCarrito } from "./context/CarritoProvider";
 import { createClient } from "@/lib/supabase/client";
 import { TIENDA_ID } from "@/lib/tienda";
 
-const WHATSAPP = "51997013430";
 
 type ProductoDB = {
   id: string;
@@ -45,6 +44,69 @@ export default function Home() {
     useState<ProductoInicio | null>(null);
 
   const [indiceDestacado, setIndiceDestacado] = useState(0);
+  useEffect(() => {
+    let cancelado = false;
+
+    async function cargarConfiguracionTienda() {
+      try {
+        const supabase = createClient();
+
+        const { data, error } = await supabase
+          .from("configuracion_tienda")
+          .select("configuracion")
+          .eq("tienda_id", TIENDA_ID)
+          .maybeSingle();
+
+        if (error) throw error;
+        if (cancelado || !data?.configuracion) return;
+
+        const config = data.configuracion as unknown as {
+          identidad?: {
+            nombre?: string;
+            descripcion?: string;
+            eslogan?: string;
+            whatsapp?: string;
+          };
+          portada?: {
+            titulo?: string;
+            descripcion?: string;
+          };
+        };
+
+        setConfiguracionTienda((actual) => ({
+          ...actual,
+          nombre: config.identidad?.nombre?.trim() || actual.nombre,
+          descripcion:
+            config.identidad?.descripcion?.trim() || actual.descripcion,
+          eslogan: config.identidad?.eslogan?.trim() || actual.eslogan,
+          whatsapp:
+            config.identidad?.whatsapp?.replace(/\D/g, "") || actual.whatsapp,
+          tituloPortada:
+            config.portada?.titulo?.trim() || actual.tituloPortada,
+          descripcionPortada:
+            config.portada?.descripcion?.trim() || actual.descripcionPortada,
+        }));
+      } catch (error) {
+        console.error("Error al cargar configuración pública:", error);
+      }
+    }
+
+    cargarConfiguracionTienda();
+
+    return () => {
+      cancelado = true;
+    };
+  }, []);
+  const [configuracionTienda, setConfiguracionTienda] = useState({
+    nombre: "Florería Ángela",
+    descripcion:
+      "En Florería Ángela creemos que las flores son una forma especial de expresar lo que sentimos. Creamos cada arreglo con cariño para acompañarte en tus momentos más importantes.",
+    eslogan: "Cada flor cuenta una historia...",
+    whatsapp: "51997013430",
+    tituloPortada: "Flores que expresan tus sentimientos",
+    descripcionPortada:
+      "Creamos arreglos florales especiales para convertir cada momento en un recuerdo inolvidable.",
+  });
 
   // CARGAR PRODUCTOS DESDE SUPABASE
   useEffect(() => {
@@ -171,7 +233,7 @@ export default function Home() {
 
   const mensajeWhatsApp = (producto: ProductoInicio) =>
     encodeURIComponent(
-      `Hola, Florería Ángela. Me interesa el producto ${producto.nombre}, código ${producto.codigo_producto}, de S/ ${producto.precio.toFixed(2)}. ¿Podrían brindarme información?`
+      `Hola, ${configuracionTienda.nombre}. Me interesa el producto ${producto.nombre}, código ${producto.codigo_producto}, de S/ ${producto.precio.toFixed(2)}. ¿Podrían brindarme información?`
     );
 
     return (
@@ -189,14 +251,9 @@ export default function Home() {
               Un detalle para cada ocasión
             </p>
 
-            <h1 className="font-serif text-4xl leading-tight text-[#405C46] md:text-6xl">
-              Flores que expresan tus sentimientos
-            </h1>
+            <h1 className="font-serif text-4xl leading-tight text-[#405C46] md:text-6xl">{configuracionTienda.tituloPortada}</h1>
 
-            <p className="mx-auto mt-6 max-w-lg text-lg leading-8 text-[#796B6D] md:mx-0">
-              Creamos arreglos florales especiales para convertir
-              cada momento en un recuerdo inolvidable.
-            </p>
+            <p className="mx-auto mt-6 max-w-lg text-lg leading-8 text-[#796B6D] md:mx-0">{configuracionTienda.descripcionPortada}</p>
 
             <div className="mt-9 flex flex-wrap justify-center gap-4 md:justify-start">
 
@@ -208,7 +265,7 @@ export default function Home() {
               </Link>
 
               <a
-                href={`https://wa.me/${WHATSAPP}`}
+                href={`https://wa.me/${configuracionTienda.whatsapp}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="rounded-full border border-[#A4B5A0] px-8 py-4 font-medium text-[#405C46] transition hover:bg-[#E8C9CF]/40"
@@ -218,9 +275,7 @@ export default function Home() {
 
             </div>
 
-            <p className="mt-10 font-serif text-lg italic text-[#A77E86]">
-              Cada flor cuenta una historia...
-            </p>
+            <p className="mt-10 font-serif text-lg italic text-[#A77E86]">{configuracionTienda.eslogan}</p>
 
           </div>
 
@@ -440,7 +495,7 @@ export default function Home() {
                     </button>
 
                     <a
-                      href={`https://wa.me/${WHATSAPP}?text=${mensajeWhatsApp(producto)}`}
+                      href={`https://wa.me/${configuracionTienda.whatsapp}?text=${mensajeWhatsApp(producto)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="mt-5 block rounded-full bg-[#405C46] px-4 py-3 text-center text-sm font-medium text-white transition hover:bg-[#314936]"
@@ -482,12 +537,7 @@ export default function Home() {
             Sobre nosotros
           </h2>
 
-          <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-[#796B6D]">
-            En Florería Ángela creemos que las flores son una
-            forma especial de expresar lo que sentimos.
-            Creamos cada arreglo con cariño para acompañarte
-            en tus momentos más importantes.
-          </p>
+          <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-[#796B6D]">{configuracionTienda.descripcion}</p>
 
         </div>
       </section>
@@ -498,16 +548,12 @@ export default function Home() {
         className="bg-[#405C46] px-6 py-12 text-center text-white"
       >
 
-        <h2 className="font-serif text-3xl">
-          Florería Ángela
-        </h2>
+        <h2 className="font-serif text-3xl">{configuracionTienda.nombre}</h2>
 
-        <p className="mt-4 text-sm text-[#E8C9CF]">
-          Flores que convierten momentos en recuerdos.
-        </p>
+        <p className="mt-4 text-sm text-[#E8C9CF]">{configuracionTienda.eslogan}</p>
 
         <a
-          href={`https://wa.me/${WHATSAPP}`}
+          href={`https://wa.me/${configuracionTienda.whatsapp}`}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-7 inline-block rounded-full bg-[#F9F5EF] px-8 py-3 font-semibold text-[#405C46] transition hover:bg-white"
@@ -516,7 +562,7 @@ export default function Home() {
         </a>
 
         <p className="mt-10 text-xs text-[#D9E1D6]">
-          © 2026 Florería Ángela. Todos los derechos reservados.
+          © 2026 {configuracionTienda.nombre}. Todos los derechos reservados.
         </p>
 
       </footer>
@@ -565,9 +611,7 @@ export default function Home() {
               {/* INFORMACIÓN */}
               <div className="flex flex-col justify-center p-7 md:p-10">
 
-                <p className="text-sm font-semibold uppercase tracking-[3px] text-[#8A9C83]">
-                  Florería Ángela
-                </p>
+                <p className="text-sm font-semibold uppercase tracking-[3px] text-[#8A9C83]">{configuracionTienda.nombre}</p>
 
                 <h2 className="mt-4 font-serif text-3xl font-semibold text-[#405C46]">
                   {productoSeleccionado.nombre}
@@ -619,7 +663,7 @@ export default function Home() {
                 </button>
 
                 <a
-                  href={`https://wa.me/${WHATSAPP}?text=${mensajeWhatsApp(productoSeleccionado)}`}
+                  href={`https://wa.me/${configuracionTienda.whatsapp}?text=${mensajeWhatsApp(productoSeleccionado)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-7 block rounded-full bg-[#405C46] px-6 py-4 text-center font-semibold text-white transition hover:bg-[#314936]"

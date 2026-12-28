@@ -33,25 +33,76 @@ export default function LoginPage() {
 
   async function iniciarSesion(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     setError("");
     setCargando(true);
 
     const supabase = createClient();
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email: correo.trim(),
-      password: contrasena,
-    });
+    try {
+      const { error: errorAcceso } = await supabase.auth.signInWithPassword({
+        email: correo.trim(),
+        password: contrasena,
+      });
 
-    if (error) {
-      setError(error.message);
+      if (errorAcceso) {
+        throw new Error(errorAcceso.message);
+      }
+
+      const {
+        data: { user },
+        error: errorUsuario,
+      } = await supabase.auth.getUser();
+
+      if (errorUsuario || !user) {
+        await supabase.auth.signOut();
+        throw new Error("No pudimos identificar tu cuenta. Intenta nuevamente.");
+      }
+
+      const { data: perfil, error: errorPerfil } = await supabase
+        .from("perfiles")
+        .select("rol, activo, tienda_id")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (errorPerfil) {
+        await supabase.auth.signOut();
+        throw new Error("No pudimos verificar los permisos de tu cuenta.");
+      }
+
+      if (!perfil || !perfil.activo) {
+        await supabase.auth.signOut();
+        throw new Error("Tu cuenta no tiene un perfil activo. Consulta con el propietario de la plataforma.");
+      }
+
+      let destino = "";
+
+      if (perfil.rol === "propietario_plataforma") {
+        destino = "/superadmin";
+      } else if (
+        perfil.rol === "administrador_tienda" &&
+        perfil.tienda_id
+      ) {
+        destino = "/admin";
+      } else if (
+        perfil.rol === "empleado" &&
+        perfil.tienda_id
+      ) {
+        destino = "/empleado";
+      } else {
+        await supabase.auth.signOut();
+        throw new Error("Tu cuenta no tiene un rol o una tienda correctamente asignados.");
+      }
+
+      router.replace(destino);
+      router.refresh();
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "No se pudo iniciar sesión. Intenta nuevamente."
+      );
       setCargando(false);
-      return;
     }
-
-    router.replace("/admin");
-    router.refresh();
   }
 
   return (
@@ -145,4 +196,5 @@ export default function LoginPage() {
     </main>
   );
 }
+
 

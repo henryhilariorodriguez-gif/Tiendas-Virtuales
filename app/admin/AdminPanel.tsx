@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -40,6 +40,64 @@ type ImagenProducto = {
   es_principal: boolean;
   orden: number;
 };
+type EstadoPedido =
+  | "pendiente"
+  | "confirmado"
+  | "preparando"
+  | "listo"
+  | "enviado"
+  | "entregado"
+  | "cancelado";
+
+type ArregloPedido = {
+  id: string;
+  pedido_id: string;
+  pedido_detalle_id: string;
+  tienda_id: string;
+  numero_unidad: number;
+  destinatario: string | null;
+  telefono_destinatario: string | null;
+  dedicatoria: string | null;
+  remitente: string | null;
+  remitente_secreto: boolean;
+};
+
+type DetallePedido = {
+  id: string;
+  pedido_id: string;
+  tienda_id: string;
+  producto_id: string;
+  nombre_producto: string;
+  codigo_producto: string;
+  precio_unitario: number;
+  cantidad: number;
+  subtotal: number;
+  arreglos: ArregloPedido[];
+};
+
+type Pedido = {
+  id: string;
+  numero_pedido: number;
+  tienda_id: string;
+  cliente_nombre: string;
+  cliente_telefono: string;
+  departamento: string;
+  provincia: string;
+  distrito: string;
+  direccion: string;
+  referencia: string | null;
+  fecha_entrega: string | null;
+  horario_entrega: string | null;
+  unidades: number;
+  subtotal: number;
+  costo_delivery: number | null;
+  total: number;
+  estado: EstadoPedido;
+  moneda: string;
+  created_at: string;
+  updated_at: string;
+  detalles: DetallePedido[];
+};
 
 export default function AdminPanel({ tiendaId }: AdminPanelProps) {
   const [seccion, setSeccion] = useState("Inicio");
@@ -61,6 +119,10 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [imagenes, setImagenes] = useState<ImagenProducto[]>([]);
+  const [pedidos, setPedidos] = useState<Pedido[]>([]);
+  const [cargandoPedidos, setCargandoPedidos] = useState(false);
+  const [actualizandoPedidoId, setActualizandoPedidoId] = useState<string | null>(null);
+  const [pedidoExpandidoId, setPedidoExpandidoId] = useState<string | null>(null);
 
   const [cargando, setCargando] = useState(true);
   const [guardando, setGuardando] = useState(false);
@@ -194,6 +256,7 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
     { nombre: "Categorías", icono: "🏷️" },
     { nombre: "Fotografías", icono: "🖼️" },
     { nombre: "Configuración", icono: "⚙️" },
+    { nombre: "Pedidos", icono: "📦" },
   ];
 
   // Cargar configuración de la tienda
@@ -318,6 +381,83 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
       cancelado = true;
     };
   }, [supabase, tiendaId]);
+
+
+  // Cargar pedidos de la tienda desde la API administrativa
+  async function cargarPedidosAdministrativos() {
+    setCargandoPedidos(true);
+
+    try {
+      const respuesta = await fetch("/api/admin/pedidos", {
+        method: "GET",
+        cache: "no-store",
+      });
+
+      const resultado = await respuesta.json();
+
+      if (!respuesta.ok) {
+        throw new Error(resultado.error || "No se pudieron cargar los pedidos.");
+      }
+
+      setPedidos((resultado.pedidos ?? []) as Pedido[]);
+    } catch (error) {
+      console.error("Error al cargar pedidos:", error);
+      setError("No se pudieron cargar los pedidos. Inténtalo nuevamente.");
+    } finally {
+      setCargandoPedidos(false);
+    }
+  }
+
+  // Consultar pedidos al abrir el panel y cuando cambia la tienda
+  useEffect(() => {
+    cargarPedidosAdministrativos();
+  }, [tiendaId]);
+
+  // Actualizar el estado de un pedido
+  async function actualizarEstadoPedido(
+    pedidoId: string,
+    nuevoEstado: EstadoPedido,
+  ) {
+    if (actualizandoPedidoId) return;
+
+    setActualizandoPedidoId(pedidoId);
+    setError("");
+    setMensaje("");
+
+    try {
+      const respuesta = await fetch("/api/admin/pedidos", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          pedidoId,
+          estado: nuevoEstado,
+        }),
+      });
+
+      const resultado = await respuesta.json();
+
+      if (!respuesta.ok) {
+        throw new Error(resultado.error || "No se pudo actualizar el pedido.");
+      }
+
+      setPedidos((anteriores) =>
+        anteriores.map((pedido) =>
+          pedido.id === pedidoId
+            ? { ...pedido, estado: nuevoEstado }
+            : pedido,
+        ),
+      );
+
+      setMensaje("El estado del pedido se actualizó correctamente.");
+    } catch (error) {
+      console.error("Error al actualizar pedido:", error);
+      setError("No se pudo actualizar el estado del pedido.");
+    } finally {
+      setActualizandoPedidoId(null);
+    }
+  }
 
   // Seleccionar fotografías para un producto
   function seleccionarFotografiasProducto(archivos: FileList | null) {
@@ -1376,6 +1516,321 @@ setMensaje(
           </div>
         ) : (
           <>
+            {/* PEDIDOS */}
+            {seccion === "Pedidos" && (
+              <div className="space-y-6">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-xl font-bold text-gray-800">
+                      Gestión de pedidos
+                    </h3>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Consulta las compras y actualiza su estado.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={cargarPedidosAdministrativos}
+                    disabled={cargandoPedidos}
+                    className="rounded-xl border border-pink-200 bg-white px-4 py-2 font-medium text-pink-700 transition hover:bg-pink-50 disabled:opacity-50"
+                  >
+                    {cargandoPedidos ? "Actualizando..." : "↻ Actualizar pedidos"}
+                  </button>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div className="rounded-2xl bg-white p-5 shadow-sm">
+                    <p className="text-sm text-gray-500">Pedidos recibidos</p>
+                    <p className="mt-2 text-3xl font-bold text-pink-700">
+                      {pedidos.length}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-white p-5 shadow-sm">
+                    <p className="text-sm text-gray-500">Pendientes</p>
+                    <p className="mt-2 text-3xl font-bold text-amber-600">
+                      {pedidos.filter((pedido) => pedido.estado === "pendiente").length}
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl bg-white p-5 shadow-sm">
+                    <p className="text-sm text-gray-500">Entregados</p>
+                    <p className="mt-2 text-3xl font-bold text-green-600">
+                      {pedidos.filter((pedido) => pedido.estado === "entregado").length}
+                    </p>
+                  </div>
+                </div>
+
+                {cargandoPedidos && pedidos.length === 0 ? (
+                  <div className="rounded-2xl bg-white p-8 text-center text-gray-500 shadow-sm">
+                    Cargando pedidos...
+                  </div>
+                ) : pedidos.length === 0 ? (
+                  <div className="rounded-2xl bg-white p-10 text-center shadow-sm">
+                    <p className="text-4xl">📦</p>
+                    <h4 className="mt-3 font-semibold text-gray-800">
+                      Todavía no hay pedidos
+                    </h4>
+                    <p className="mt-1 text-sm text-gray-500">
+                      Cuando tus clientes realicen compras, aparecerán aquí.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {pedidos.map((pedido) => (
+                      <article
+                        key={pedido.id}
+                        className="overflow-hidden rounded-2xl border border-pink-100 bg-white shadow-sm"
+                      >
+                        <div className="flex flex-col gap-4 p-4 sm:p-5">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="text-xs font-medium uppercase tracking-wide text-gray-400">
+                                Pedido
+                              </p>
+                              <h4 className="text-xl font-bold text-pink-800">
+                                #{pedido.numero_pedido}
+                              </h4>
+                              <p className="mt-1 text-xs text-gray-500">
+                                {new Date(pedido.created_at).toLocaleString("es-PE")}
+                              </p>
+                            </div>
+
+                            <div className="text-left sm:text-right">
+                              <p className="text-xs text-gray-500">Total</p>
+                              <p className="text-xl font-bold text-gray-800">
+                                {new Intl.NumberFormat("es-PE", {
+                                  style: "currency",
+                                  currency: pedido.moneda || "PEN",
+                                }).format(pedido.total)}
+                              </p>
+                              <p className="text-xs text-gray-500">
+                                {pedido.unidades} unidad(es)
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid gap-3 border-t border-gray-100 pt-4 sm:grid-cols-2">
+                            <div>
+                              <p className="text-xs text-gray-400">Cliente</p>
+                              <p className="font-semibold text-gray-800">
+                                {pedido.cliente_nombre}
+                              </p>
+                              <p className="text-sm text-gray-600">
+                                {pedido.cliente_telefono}
+                              </p>
+                            </div>
+
+                            <div>
+                              <label className="mb-1 block text-xs text-gray-400">
+                                Estado del pedido
+                              </label>
+                              <select
+                                value={pedido.estado}
+                                disabled={actualizandoPedidoId !== null}
+                                onChange={(e) =>
+                                  actualizarEstadoPedido(
+                                    pedido.id,
+                                    e.target.value as EstadoPedido,
+                                  )
+                                }
+                                className="w-full rounded-xl border border-pink-200 bg-white p-2.5 text-sm font-semibold text-gray-800 disabled:opacity-50"
+                              >
+                                <option value="pendiente">Pendiente</option>
+                                <option value="confirmado">Confirmado</option>
+                                <option value="preparando">En preparación</option>
+                                <option value="listo">Listo</option>
+                                <option value="enviado">Enviado</option>
+                                <option value="entregado">Entregado</option>
+                                <option value="cancelado">Cancelado</option>
+                              </select>
+                              {actualizandoPedidoId === pedido.id && (
+                                <p className="mt-1 text-xs text-pink-600">
+                                  Actualizando estado...
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPedidoExpandidoId(
+                                pedidoExpandidoId === pedido.id ? null : pedido.id,
+                              )
+                            }
+                            className="flex w-full items-center justify-between rounded-xl bg-pink-50 px-4 py-3 text-sm font-semibold text-pink-800 transition hover:bg-pink-100"
+                          >
+                            <span>
+                              {pedidoExpandidoId === pedido.id
+                                ? "Ocultar detalles"
+                                : "Ver detalles del pedido"}
+                            </span>
+                            <span>
+                              {pedidoExpandidoId === pedido.id ? "▲" : "▼"}
+                            </span>
+                          </button>
+                        </div>
+
+                        {pedidoExpandidoId === pedido.id && (
+                          <div className="space-y-5 border-t border-pink-100 bg-[#fffdfc] p-4 sm:p-5">
+                            <div>
+                              <h5 className="font-bold text-gray-800">
+                                Datos de entrega
+                              </h5>
+                              <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+                                <p>
+                                  <span className="text-gray-500">Dirección:</span>
+                                  <br />
+                                  <span className="font-medium text-gray-800">
+                                    {pedido.direccion}
+                                  </span>
+                                </p>
+                                <p>
+                                  <span className="text-gray-500">Ubicación:</span>
+                                  <br />
+                                  <span className="font-medium text-gray-800">
+                                    {[pedido.distrito, pedido.provincia, pedido.departamento]
+                                      .filter(Boolean)
+                                      .join(", ")}
+                                  </span>
+                                </p>
+                                <p>
+                                  <span className="text-gray-500">Referencia:</span>
+                                  <br />
+                                  <span className="text-gray-800">
+                                    {pedido.referencia || "Sin referencia"}
+                                  </span>
+                                </p>
+                                <p>
+                                  <span className="text-gray-500">Fecha de entrega:</span>
+                                  <br />
+                                  <span className="font-medium text-gray-800">
+                                    {pedido.fecha_entrega || "No especificada"}
+                                  </span>
+                                </p>
+                                <p>
+                                  <span className="text-gray-500">Horario:</span>
+                                  <br />
+                                  <span className="font-medium text-gray-800">
+                                    {pedido.horario_entrega || "No especificado"}
+                                  </span>
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="border-t border-gray-100 pt-4">
+                              <h5 className="font-bold text-gray-800">
+                                Productos del pedido
+                              </h5>
+
+                              <div className="mt-3 space-y-3">
+                                {pedido.detalles.map((detalle) => (
+                                  <div
+                                    key={detalle.id}
+                                    className="rounded-xl border border-gray-100 bg-white p-4"
+                                  >
+                                    <div className="flex flex-wrap justify-between gap-2">
+                                      <div>
+                                        <p className="font-semibold text-gray-800">
+                                          {detalle.nombre_producto}
+                                        </p>
+                                        <p className="text-xs text-gray-500">
+                                          Código: {detalle.codigo_producto}
+                                        </p>
+                                        <p className="mt-1 text-sm text-gray-600">
+                                          Cantidad: {detalle.cantidad}
+                                        </p>
+                                      </div>
+                                      <p className="font-bold text-pink-700">
+                                        {new Intl.NumberFormat("es-PE", {
+                                          style: "currency",
+                                          currency: pedido.moneda || "PEN",
+                                        }).format(detalle.subtotal)}
+                                      </p>
+                                    </div>
+
+                                    {detalle.arreglos.length > 0 && (
+                                      <div className="mt-4 space-y-3 border-t border-gray-100 pt-3">
+                                        <p className="text-sm font-semibold text-gray-700">
+                                          Personalización de arreglos
+                                        </p>
+
+                                        {detalle.arreglos.map((arreglo) => (
+                                          <div
+                                            key={arreglo.id}
+                                            className="rounded-lg bg-pink-50 p-3 text-sm"
+                                          >
+                                            <p className="font-semibold text-pink-900">
+                                              Unidad {arreglo.numero_unidad}
+                                            </p>
+                                            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                                              <p>
+                                                <span className="text-gray-500">Destinatario:</span>{" "}
+                                                {arreglo.destinatario || "No indicado"}
+                                              </p>
+                                              <p>
+                                                <span className="text-gray-500">Teléfono:</span>{" "}
+                                                {arreglo.telefono_destinatario || "No indicado"}
+                                              </p>
+                                              <p>
+                                                <span className="text-gray-500">Remitente:</span>{" "}
+                                                {arreglo.remitente_secreto
+                                                  ? "Secreto"
+                                                  : arreglo.remitente || "No indicado"}
+                                              </p>
+                                            </div>
+                                            {arreglo.dedicatoria && (
+                                              <p className="mt-2 whitespace-pre-wrap">
+                                                <span className="font-medium">Dedicatoria:</span>{" "}
+                                                {arreglo.dedicatoria}
+                                              </p>
+                                            )}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap justify-between gap-2 border-t border-gray-100 pt-4 text-sm">
+                              <span className="text-gray-500">Subtotal</span>
+                              <span className="font-semibold text-gray-800">
+                                {new Intl.NumberFormat("es-PE", {
+                                  style: "currency",
+                                  currency: pedido.moneda || "PEN",
+                                }).format(pedido.subtotal)}
+                              </span>
+
+                              <span className="text-gray-500">Delivery</span>
+                              <span className="font-semibold text-gray-800">
+                                {pedido.costo_delivery === null
+                                  ? "Por coordinar"
+                                  : new Intl.NumberFormat("es-PE", {
+                                      style: "currency",
+                                      currency: pedido.moneda || "PEN",
+                                    }).format(pedido.costo_delivery)}
+                              </span>
+
+                              <span className="font-bold text-gray-800">Total</span>
+                              <span className="font-bold text-pink-700">
+                                {new Intl.NumberFormat("es-PE", {
+                                  style: "currency",
+                                  currency: pedido.moneda || "PEN",
+                                }).format(pedido.total)}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             {/* INICIO */}
             {seccion === "Inicio" && (
               <div className="grid gap-6 md:grid-cols-3">
@@ -2231,3 +2686,6 @@ setMensaje(
     </main>
   );
 }
+
+
+
