@@ -39,40 +39,59 @@ export default function ConfigurarAccesoForm({
 
     setCargando(true);
 
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
 
-    const { data: sesion, error: errorSesion } =
-      await supabase.auth.getUser();
+      const { data: sesion, error: errorSesion } =
+        await supabase.auth.getUser();
 
-    if (errorSesion || !sesion.user || sesion.user.email !== correo) {
+      if (errorSesion || !sesion.user || sesion.user.email !== correo) {
+        setMensajeError(
+          "La sesión de invitación ya no es válida. Abre nuevamente el enlace que recibiste."
+        );
+        return;
+      }
+
+      const { error: errorActualizacion } =
+        await supabase.auth.updateUser({
+          password: contrasena,
+        });
+
+      if (errorActualizacion) {
+        console.error("[CREAR ACCESO]", errorActualizacion.message);
+
+        setMensajeError(
+          "No se pudo crear tu contraseña. Inténtalo nuevamente."
+        );
+        return;
+      }
+
+      setContrasena("");
+      setConfirmacion("");
+
+      const { error: errorCierre } =
+        await supabase.auth.signOut();
+
+      if (errorCierre) {
+        console.error(
+          "[CIERRE DE SESION]",
+          errorCierre.message
+        );
+      }
+
+      setCompletado(true);
+
+    } catch (errorDesconocido) {
+      console.error("[CREAR ACCESO]", errorDesconocido);
+
       setMensajeError(
-        "La sesión de invitación ya no es válida. Abre nuevamente el enlace que recibiste."
+        "Ocurrió un problema inesperado. Inténtalo nuevamente."
       );
+
+    } finally {
       setCargando(false);
-      return;
     }
-
-    const { error } = await supabase.auth.updateUser({
-      password: contrasena,
-    });
-
-    if (error) {
-      setMensajeError(
-        "No se pudo crear tu contraseña. Inténtalo nuevamente."
-      );
-      setCargando(false);
-      return;
-    }
-
-    setContrasena("");
-    setConfirmacion("");
-
-    await supabase.auth.signOut();
-
-    setCompletado(true);
-    setCargando(false);
   }
-
   if (completado) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-[#F9F5EF] px-5 py-10">
@@ -230,3 +249,4 @@ export default function ConfigurarAccesoForm({
     </main>
   );
 }
+
