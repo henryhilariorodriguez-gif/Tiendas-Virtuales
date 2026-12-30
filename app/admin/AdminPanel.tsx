@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -669,9 +669,14 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
           ]);
 
           fotografiasSubidas++;
-        } catch {
+        } catch (errorDesconocido) {
+          const detalle =
+            errorDesconocido instanceof Error
+              ? errorDesconocido.message
+              : String(errorDesconocido);
+
           erroresFotografias.push(
-            `${archivo.name}: ocurrió un error inesperado.`,
+            `${archivo.name}: ${detalle}`,
           );
         }
       }
@@ -1145,7 +1150,12 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
       // Convertir fotografía a WebP antes de subirla
       const archivoWebP = await convertirAWebP(archivoImagen);
 
-      const nombreArchivo = `${crypto.randomUUID()}.webp`;
+      const identificador =
+        typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+      const nombreArchivo = `${identificador}.webp`;
 
       rutaArchivo = `${tiendaId}/${productoImagenId}/${nombreArchivo}`;
 
@@ -1203,12 +1213,22 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
       setClaveInputArchivo((actual) => actual + 1);
 
       setMensaje("¡Fotografía subida y vinculada correctamente!");
-    } catch {
+    } catch (errorDesconocido) {
       if (rutaArchivo) {
-        await supabase.storage.from("productos").remove([rutaArchivo]);
+        try {
+          await supabase.storage.from("productos").remove([rutaArchivo]);
+        } catch (errorLimpieza) {
+          console.error("Error al limpiar Storage:", errorLimpieza);
+        }
       }
 
-      setError("Ocurrió un error inesperado al subir la fotografía.");
+      const detalle =
+        errorDesconocido instanceof Error
+          ? errorDesconocido.message
+          : String(errorDesconocido);
+
+      console.error("Error al subir fotografía:", errorDesconocido);
+      setError(`No se pudo subir la fotografía: ${detalle}`);
     } finally {
       setSubiendoImagen(false);
     }
@@ -1321,7 +1341,10 @@ export default function AdminPanel({ tiendaId }: AdminPanelProps) {
     );
   }
 
-  const identificador = crypto.randomUUID();
+  const identificador =
+  typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
   const rutaEditada = `${tiendaId}/${productoImagenId}/${identificador}-editada.webp`;
 

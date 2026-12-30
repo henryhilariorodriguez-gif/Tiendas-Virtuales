@@ -1,10 +1,13 @@
-﻿export const instant = false;
+export const instant = false;
 
+import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import AdminPanel from "./AdminPanel";
 
 export default async function AdminPage() {
+    await connection();
+
   const supabase = await createClient();
 
   // Comprobar la identidad real del usuario
