@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Florería Ángela",
-  description: "Tienda virtual de Florería Ángela",
+  title: "Tiendas Virtuales",
+  description: "Crea y descubre tiendas virtuales en una sola plataforma.",
 };
 
 export default function RootLayout({

@@ -3,7 +3,7 @@ import "server-only";
 
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { TIENDA_ID } from "@/lib/tienda";
+import { obtenerTiendaPublicaPorSlug } from "@/lib/tienda-publica";
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -71,6 +71,23 @@ export async function POST(request: Request) {
     const claveIdempotencia = body.claveIdempotencia;
     const datos = body.datos;
     const articulos = body.articulos;
+    const slug = body.slug;
+
+    if (typeof slug !== "string" || !slug.trim()) {
+      return NextResponse.json(
+        { error: "No se indicó la tienda del pedido." },
+        { status: 400 }
+      );
+    }
+
+    const tienda = await obtenerTiendaPublicaPorSlug(slug);
+
+    if (!tienda) {
+      return NextResponse.json(
+        { error: "La tienda no existe o no está activa." },
+        { status: 404 }
+      );
+    }
 
     if (
       typeof claveIdempotencia !== "string" ||
@@ -187,7 +204,7 @@ export async function POST(request: Request) {
     const { data: resultado, error } = await supabaseAdmin.rpc(
       "crear_pedido_transaccional",
       {
-        p_tienda_id: TIENDA_ID,
+        p_tienda_id: tienda.id,
         p_clave_idempotencia: claveIdempotencia,
         p_cliente_nombre: datosEntrega.nombre,
         p_cliente_telefono: datosEntrega.telefono,
@@ -238,7 +255,7 @@ export async function POST(request: Request) {
           "producto_id, nombre_producto, codigo_producto, precio_unitario, cantidad, subtotal"
         )
         .eq("pedido_id", pedido.pedido_id)
-        .eq("tienda_id", TIENDA_ID);
+        .eq("tienda_id", tienda.id);
 
     if (errorDetalles) {
       console.error("Error consultando detalles del pedido:", errorDetalles);

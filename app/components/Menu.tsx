@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useCarrito } from "../context/CarritoProvider";
 
-const WHATSAPP = "51997013430";
 
 const categorias = [
   {
@@ -117,7 +116,10 @@ case "sparkles":
 export default function Menu() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [catalogoAbierto, setCatalogoAbierto] = useState(false);
-  const { cantidadTotal } = useCarrito();
+  const { cantidadTotal, nombreTienda, slug, whatsapp } = useCarrito();
+  const rutaTienda = slug ? `/${slug}` : "";
+  const nombreVisible = nombreTienda || "Florería Ángela";
+  const whatsappVisible = whatsapp.replace(/\D/g, "");
 
   const cerrarMenu = () => {
     setMenuAbierto(false);
@@ -160,7 +162,7 @@ export default function Menu() {
 
           {/* IDENTIDAD */}
           <Link
-            href="/"
+            href={rutaTienda || "/"}
             className="group flex min-w-0 items-center gap-2.5"
           >
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#F0E3E2] text-[#A66B79]">
@@ -169,7 +171,7 @@ export default function Menu() {
 
             <span className="min-w-0">
               <span className="block truncate font-serif text-xl font-semibold tracking-wide text-[#405C46] sm:text-2xl">
-                Florería Ángela
+                {nombreVisible}
               </span>
               <span className="hidden text-[10px] tracking-[0.22em] text-[#A66B79] sm:block">
                 DETALLES QUE FLORECEN
@@ -180,7 +182,7 @@ export default function Menu() {
           <div className="flex-1" />
 
           <Link
-            href="/carrito"
+            href={`${rutaTienda}/carrito`}
             aria-label={`Mi carrito: ${cantidadTotal} productos`}
             className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#405C46] transition hover:bg-[#EDE8DF]"
           >
@@ -192,8 +194,9 @@ export default function Menu() {
             )}
           </Link>
 
+          {whatsappVisible && (
           <a
-            href={`https://wa.me/${WHATSAPP}`}
+            href={`https://wa.me/${whatsappVisible}`}
             target="_blank"
             rel="noopener noreferrer"
             className="flex shrink-0 items-center gap-2 rounded-full bg-[#405C46] px-3.5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#314936] sm:px-5"
@@ -201,6 +204,7 @@ export default function Menu() {
             <Icon name="message" size={17} />
             <span className="hidden sm:inline">WhatsApp</span>
           </a>
+          )}
         </nav>
       </header>
 
@@ -225,7 +229,7 @@ export default function Menu() {
         <aside
           role="dialog"
           aria-modal="true"
-          aria-label="Navegación de Florería Ángela"
+          aria-label={`Navegación de ${nombreVisible}`}
           className={`absolute left-0 top-0 flex h-full w-[min(78vw,310px)] flex-col overflow-y-auto rounded-r-[26px] border-r border-white/60 bg-[#FFFCF7] shadow-2xl transition-transform duration-300 ease-out ${
             menuAbierto ? "translate-x-0" : "-translate-x-full"
           }`}
@@ -243,7 +247,7 @@ export default function Menu() {
                 </div>
 
                 <h2 className="font-serif text-2xl font-semibold text-[#405C46]">
-                  Florería Ángela
+                  {nombreVisible}
                 </h2>
 
                 <p className="mt-1 text-xs tracking-widest text-[#927A75]">
@@ -271,7 +275,7 @@ export default function Menu() {
             <div className="space-y-2">
 
               <Link
-                href="/"
+                href={rutaTienda || "/"}
                 onClick={cerrarMenu}
                 className="flex items-center gap-4 rounded-2xl px-3 py-3.5 text-[#405C46] transition hover:bg-[#F3EEE7]"
               >
@@ -324,7 +328,7 @@ export default function Menu() {
                             {categoria.opciones.map((opcion) => (
                               <Link
                                 key={opcion}
-                                href={`/catalogo?categoria=${encodeURIComponent(opcion)}`}
+                                href={`${rutaTienda}/catalogo?categoria=${encodeURIComponent(opcion)}`}
                                 onClick={cerrarMenu}
                                 className="rounded-lg py-2 text-sm text-[#796B6D] transition hover:text-[#A66B79]"
                               >
@@ -336,7 +340,7 @@ export default function Menu() {
                       ))}
 
                       <Link
-                        href="/catalogo"
+                        href={`${rutaTienda}/catalogo`}
                         onClick={cerrarMenu}
                         className="inline-flex items-center gap-2 rounded-full bg-[#405C46] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#314936]"
                       >
@@ -349,7 +353,7 @@ export default function Menu() {
               </div>
 
               <Link
-                href="/#nosotros"
+                href={`${rutaTienda}/#nosotros`}
                 onClick={cerrarMenu}
                 className="flex items-center gap-4 rounded-2xl px-3 py-3.5 text-[#405C46] transition hover:bg-[#F3EEE7]"
               >
@@ -360,7 +364,7 @@ export default function Menu() {
               </Link>
 
               <Link
-                href="/#contacto"
+                href={`${rutaTienda}/#contacto`}
                 onClick={cerrarMenu}
                 className="flex items-center gap-4 rounded-2xl px-3 py-3.5 text-[#405C46] transition hover:bg-[#F3EEE7]"
               >
@@ -380,8 +384,9 @@ export default function Menu() {
                 Estamos para ayudarte a elegir el detalle perfecto.
               </p>
 
+              {whatsappVisible && (
               <a
-                href={`https://wa.me/${WHATSAPP}`}
+                href={`https://wa.me/${whatsappVisible}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={cerrarMenu}
@@ -390,6 +395,7 @@ export default function Menu() {
                 <Icon name="message" size={18} />
                 Escríbenos por WhatsApp
               </a>
+              )}
             </div>
 
             <p className="mt-4 text-center text-[10px] tracking-widest text-[#AA9690]">

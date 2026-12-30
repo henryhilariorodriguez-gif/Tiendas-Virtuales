@@ -10,7 +10,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { TIENDA_ID } from "@/lib/tienda";
 
 export type DatosArreglo = {
   destinatario: string;
@@ -40,6 +39,10 @@ type ProductoNuevo = {
 };
 
 type CarritoContextType = {
+  tiendaId: string;
+  nombreTienda: string;
+  slug: string;
+  whatsapp: string;
   articulos: ProductoCarrito[];
   cantidadTotal: number;
   subtotal: number;
@@ -66,13 +69,15 @@ const datosInicialesArreglo: DatosArreglo = {
   remitenteSecreto: false,
 };
 
-export function CarritoProvider({ children }: { children: ReactNode }) {
+export function CarritoProvider({ children, tiendaId = "", nombreTienda = "", slug = "", whatsapp = "" }: { children: ReactNode; tiendaId?: string; nombreTienda?: string; slug?: string; whatsapp?: string }) {
   const [articulos, setArticulos] = useState<ProductoCarrito[]>([]);
   const [cargado, setCargado] = useState(false);
 
-  const claveAlmacenamiento = `carrito-${TIENDA_ID}`;
+  const claveAlmacenamiento = `carrito-${tiendaId}`;
 
   useEffect(() => {
+    if (!tiendaId) return;
+
     try {
       const guardado = localStorage.getItem(claveAlmacenamiento);
 
@@ -96,10 +101,10 @@ export function CarritoProvider({ children }: { children: ReactNode }) {
     } finally {
       setCargado(true);
     }
-  }, [claveAlmacenamiento]);
+  }, [claveAlmacenamiento, tiendaId]);
 
   useEffect(() => {
-    if (!cargado) return;
+    if (!cargado || !tiendaId) return;
 
     try {
       localStorage.setItem(
@@ -109,7 +114,7 @@ export function CarritoProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       console.error("No se pudo guardar el carrito:", error);
     }
-  }, [articulos, cargado, claveAlmacenamiento]);
+  }, [articulos, cargado, claveAlmacenamiento, tiendaId]);
 
   const agregarProducto = useCallback((producto: ProductoNuevo) => {
     const productoId = String(producto.productoId);
@@ -213,6 +218,10 @@ export function CarritoProvider({ children }: { children: ReactNode }) {
 
   const valor = useMemo(
     () => ({
+      tiendaId,
+      nombreTienda,
+      slug,
+      whatsapp,
       articulos,
       cantidadTotal,
       subtotal,
@@ -223,6 +232,10 @@ export function CarritoProvider({ children }: { children: ReactNode }) {
       vaciarCarrito,
     }),
     [
+      tiendaId,
+      nombreTienda,
+      slug,
+      whatsapp,
       articulos,
       cantidadTotal,
       subtotal,
